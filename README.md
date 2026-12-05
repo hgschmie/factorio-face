@@ -2,10 +2,11 @@
 
 A desktop editor for circuit networks of the game Factorio. A circuit is edited on a canvas, as text in a small circuit language, or both side by side; the two are the same document. A built-in simulation steps the circuit tick by tick. Circuits come from and go back to the game as blueprints and blueprint books.
 
-Built with Electron, React, CodeMirror and TypeScript. Developed on macOS; the probes that run the game need macOS.
+Built with Electron, React, CodeMirror and TypeScript. macOS is the one platform for now: the app is developed and packaged there, and the tools that run the game need it. Most of the code is not tied to it, so other platforms are open to whoever wants to add them.
 
 ## Requirements
 
+- macOS
 - Node.js 26 or newer (the tools run TypeScript files directly) and npm
 - GNU make and bash
 - Optional: a Factorio 2.x installation. The editor ships with the data of Factorio 2.1.25 and can read the data of your own game, mods included, from the application settings.
@@ -35,6 +36,8 @@ source scripts/env.sh
 | `make install` | installs the dependencies |
 | `make build` | builds the app into `dist/` |
 | `make run` | builds and starts the app |
+| `make package` | builds and packages the app as `release/mac-<arch>/FActorio Circuit Editor.app` |
+| `make dmg` | the same, and a disk image in `release/` |
 | `make test` | typecheck and all unit tests (vitest); opens no window |
 | `make e2e` | builds and runs the end-to-end tests (Playwright driving the app); opens windows for several minutes |
 | `make typecheck` | typecheck alone |
@@ -48,6 +51,19 @@ One end-to-end spec alone:
 ```bash
 source scripts/env.sh && make build && npx playwright test tests/e2e/inspector.spec.ts
 ```
+
+## Packaging
+
+```bash
+make package
+```
+
+This writes `release/mac-arm64/FActorio Circuit Editor.app` (`release/mac/` on an Intel Mac), an application to start from Finder or to move to `/Applications`. `make dmg` also writes a disk image with it. Both are done by `scripts/package.mjs` with electron-builder and the Electron that `make install` fetched; the first `make dmg` downloads one helper of electron-builder into `.cache/`.
+
+- The packaged app keeps its settings in your normal profile (`~/Library/Application Support`), not in this directory.
+- It carries the example projects, and no artwork of the game: icons are read from the game you have installed (application settings, "Game data").
+- It is signed ad hoc and not notarized. It starts on the Mac it was built on; on another Mac, Gatekeeper asks before the first start.
+- It has the icon of Electron until `apps/desktop/assets/icon.icns` exists, which the script picks up.
 
 ## The game
 
@@ -85,3 +101,7 @@ Inside the app, the application settings have a "Game data" section that reads s
 - `docs/agent-rules.md`: working rules for contributors, human or agent
 - `docs/remaining-work.md`: what is done, decided and open
 - `apps/renderer/README.md`, `packages/blueprints/README.md`, `packages/catalog/README.md`: the parts in detail
+
+## License
+
+MIT, see `LICENSE`. Factorio belongs to Wube Software. Its artwork is not part of this repository; the names and numbers of its data, which the editor needs, are.

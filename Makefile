@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 ENV := source scripts/env.sh &&
 
-.PHONY: install build typecheck test e2e run catalog examples probe-wire-reach probe-blueprints probe-blank-condition probe-blueprint-book clean
+.PHONY: install build typecheck test e2e run package dmg catalog examples probe-wire-reach probe-blueprints probe-blank-condition probe-blueprint-book clean
 
 install:
 	$(ENV) npm install && node node_modules/electron/install.js
@@ -21,6 +21,13 @@ e2e: build
 
 run: build
 	$(ENV) npm start
+
+# Packages the app as release/mac-<arch>/<name>.app (scripts/package.mjs); dmg adds a disk image.
+package: build
+	$(ENV) npm run package
+
+dmg: build
+	$(ENV) npm run package -- --dmg
 
 catalog:
 	$(ENV) npm run catalog

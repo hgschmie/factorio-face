@@ -4,10 +4,13 @@
   "private": true,
   "type": "module",
   "description": "FActorio Circuit Editor",
+  "author": "Henning P. Schmiedehausen",
+  "license": "MIT",
   "workspaces": ["packages/*", "apps/*"],
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "node scripts/run.mjs",
+    "package": "node scripts/package.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:e2e": "playwright test --config tests/e2e/playwright.config.ts",
