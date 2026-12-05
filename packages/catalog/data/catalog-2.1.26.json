@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "game": {"version":"2.1.25","build":88022},
+  "game": {"version":"2.1.26","build":88119},
   "provenance": {
     "generator": "tools/catalog/generate.mjs",
-    "generatedAt": "2026-11-17T21:12:01Z",
+    "generatedAt": "2026-12-05T02:27:08Z",
     "locale": "en",
     "commands": [
       "factorio --config <dump>/sets/<set>/config/config.ini --mod-directory <dump>/sets/<set>/mods --no-log-rotation --dump-data",
@@ -20,14 +20,14 @@
       "base+elevated-rails+recycler+space-age",
       "base+elevated-rails+recycler+quality+space-age"
     ],
-    "icons": "icons-2.1.25.json names the image files of the game that each icon is composited from; no image is part of either file"
+    "icons": "icons-2.1.26.json names the image files of the game that each icon is composited from; no image is part of either file"
   },
   "modules": [
-    {"name":"base","title":"Base Mod","version":"2.1.25","requires":[],"recommends":[],"featureFlags":[]},
-    {"name":"elevated-rails","title":"Elevated Rails","version":"2.1.25","requires":["base"],"recommends":[],"featureFlags":["expansion","rail-bridges"]},
-    {"name":"recycler","title":"Recycler","version":"2.1.25","requires":["base"],"recommends":[],"featureFlags":["expansion"]},
-    {"name":"quality","title":"Quality","version":"2.1.25","requires":["base","recycler"],"recommends":[],"featureFlags":["expansion","quality"]},
-    {"name":"space-age","title":"Space Age","version":"2.1.25","requires":["base","elevated-rails","recycler"],"recommends":["quality"],"featureFlags":["expansion","space-travel","spoiling","freezing","segmented-units","expansion-shaders"]}
+    {"name":"base","title":"Base Mod","version":"2.1.26","requires":[],"recommends":[],"featureFlags":[]},
+    {"name":"elevated-rails","title":"Elevated Rails","version":"2.1.26","requires":["base"],"recommends":[],"featureFlags":["expansion","rail-bridges"]},
+    {"name":"recycler","title":"Recycler","version":"2.1.26","requires":["base"],"recommends":[],"featureFlags":["expansion"]},
+    {"name":"quality","title":"Quality","version":"2.1.26","requires":["base","recycler"],"recommends":[],"featureFlags":["expansion","quality"]},
+    {"name":"space-age","title":"Space Age","version":"2.1.26","requires":["base","elevated-rails","recycler"],"recommends":["quality"],"featureFlags":["expansion","space-travel","spoiling","freezing","segmented-units","expansion-shaders"]}
   ],
   "constants": {"defaultItemWeight":100,"rocketLiftWeight":1000000,"rocketSilos":[{"name":"rocket-silo","liftWeight":281474976710656,"rocketPartsRequired":100,"modules":["base"],"variants":[{"when":["space-age"],"liftWeight":1000000,"rocketPartsRequired":50}]}]},
   "groups": [

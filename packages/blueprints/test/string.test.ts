@@ -141,8 +141,8 @@ describe("blueprint string", () => {
 describe("version number", () => {
   it("packs four 16-bit numbers, as the strings shipped with the game show", () => {
     expect(packVersion(2, 0, 0)).toBe(562949953421312);
-    expect(packVersion(2, 1, 25)).toBe(562954250027008);
-    expect(EXPORT_VERSION).toBe(562954250027008);
+    expect(packVersion(2, 1, 26)).toBe(562954250092544);
+    expect(EXPORT_VERSION).toBe(562954250092544);
     expect(unpackVersion(562954249043969)).toEqual({ major: 2, minor: 1, patch: 10, build: 1 });
     expect(formatVersion(562954248388627)).toBe("2.1.0.19");
     expect(formatVersion(281483567300631)).toBe("1.2.10.23");

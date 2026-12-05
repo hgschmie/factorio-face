@@ -8,7 +8,7 @@ import {
 import { circuitOf, exported, imported } from "./helpers.ts";
 import { INSTRUMENTS } from "./samples.ts";
 
-const VERSION = packVersion(2, 1, 25);
+const VERSION = packVersion(2, 1, 26);
 const lamp = (number: number) => ({ entity_number: number, name: "small-lamp", position: { x: number + 0.5, y: 0.5 } });
 const blueprint = (label: string, entities: readonly unknown[], extra: object = {}) => ({ item: "blueprint", label, entities, version: VERSION, ...extra });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import standard from "../../../../packages/catalog/data/catalog-2.1.25.json" with { type: "json" };
+import standard from "../../../../packages/catalog/data/catalog-2.1.26.json" with { type: "json" };
 import { parseCatalogData } from "../../src/gameData/catalogData.ts";
 import { ValidationError } from "../../src/validation.ts";
 

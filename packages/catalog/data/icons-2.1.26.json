@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "game": {"version":"2.1.25","build":88022},
+  "game": {"version":"2.1.26","build":88119},
   "icons": {
     "entity/1x2-remnants": ["__base__/graphics/icons/remnants.png"],
     "entity/ashland-lichen-tree": ["__space-age__/graphics/icons/ashland-lichen-tree.png"],

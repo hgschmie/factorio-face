@@ -57,7 +57,7 @@ test("saves a project file atomically and reopens it in a new session", async ()
     let entries = await readProjectEntries(projectPath);
     expect(Object.keys(entries).sort()).toEqual(["face.json", "main.face"]);
     const manifest = JSON.parse(entries["face.json"]!);
-    expect(manifest).toEqual({ formatVersion: 1, gameVersion: "2.1.25", modules: ["base", "space-age", "quality", "recycler", "elevated-rails"], customSignalGroups: [], name: "Feedback example", circuits: ["main.face"] });
+    expect(manifest).toEqual({ formatVersion: 1, gameVersion: "2.1.26", modules: ["base", "space-age", "quality", "recycler", "elevated-rails"], customSignalGroups: [], name: "Feedback example", circuits: ["main.face"] });
     savedSource = entries["main.face"]!;
     expect(savedSource).toContain("decider-combinator gate at (300, 80) {");
     expect(savedSource).not.toContain("lamp light");

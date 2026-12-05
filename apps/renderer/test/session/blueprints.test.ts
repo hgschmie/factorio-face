@@ -387,7 +387,7 @@ describe("the export of a circuit", () => {
     expect(exported.warnings).toEqual(["The game has a description on combinators only; the description of 'light' is not in the blueprint."]);
     expect(exported.string).toMatch(/^0[A-Za-z0-9+/]+={0,2}$/);
     const decoded = decodeBlueprintString(exported.string);
-    expect(decoded.ok && decoded.data).toMatchObject({ blueprint: { label: "Placed", version: 562954250027008, entities: [{ name: "constant-combinator" }, { name: "decider-combinator" }, { name: "small-lamp" }] } });
+    expect(decoded.ok && decoded.data).toMatchObject({ blueprint: { label: "Placed", version: 562954250092544, entities: [{ name: "constant-combinator" }, { name: "decider-combinator" }, { name: "small-lamp" }] } });
     // What an import makes of the string exports to the same string: the same circuit, entity for entity and wire for wire.
     const back = imported(exported.string);
     expect(back).toMatchObject({ name: "Placed", entities: 3, total: 3, report: null });

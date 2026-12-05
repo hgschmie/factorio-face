@@ -9,7 +9,7 @@ Built with Electron, React, CodeMirror and TypeScript. macOS is the one platform
 - macOS
 - Node.js 26 or newer (the tools run TypeScript files directly) and npm
 - GNU make and bash
-- Optional: a Factorio 2.x installation. The editor ships with the data of Factorio 2.1.25 and can read the data of your own game, mods included, from the application settings.
+- Optional: a Factorio 2.x installation. The editor ships with the data of Factorio 2.1.26 and can read the data of your own game, mods included, from the application settings.
 
 ## Getting started
 

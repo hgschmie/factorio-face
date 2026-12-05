@@ -7,8 +7,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-// 2.1.25.0, which the game takes like its own 2.1.25.10 (fixture F-01).
-const VERSION = 562954250027008;
+// 2.1.26.0, which the game takes like its own 2.1.26.9 (fixture F-01).
+const VERSION = 562954250092544;
 
 /** A blueprint with one constant combinator; the label says which one it is. */
 const blueprint = (label) => ({ blueprint: { item: "blueprint", label, entities: [{ entity_number: 1, name: "constant-combinator", position: { x: 0.5, y: 0.5 } }], version: VERSION } });

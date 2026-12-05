@@ -1,6 +1,6 @@
 import { STANDARD_SIGNAL_KINDS, parseSignalKey, signal, signalKey, wildcardOf, wildcardSignal } from "@face/model";
 import { describe, expect, it } from "vitest";
-import data from "../data/catalog-2.1.25.json" with { type: "json" };
+import data from "../data/catalog-2.1.26.json" with { type: "json" };
 import {
   STANDARD_CATALOG_VERSION,
   STANDARD_MODULES,
