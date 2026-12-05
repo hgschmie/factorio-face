@@ -338,6 +338,35 @@ The user, 2026-11-19: "For blueprints, we also need to implement blueprint books
 
 - Rerun on 2026-11-19 with the user's word ("Rerun the spec"): `tests/e2e/blueprintBook.spec.ts` after the two fixes of the native check. The test of long labels in the status line passed; one test failed on three expected texts, because the spec exports into a book inside the book and the confirmation now names that book. The texts were corrected and the spec run again until it passed, 11 of 11 (three runs in all on the one go-ahead, about 20 seconds each). The full end-to-end suite has not run since `a60de13`; the change there is one CSS rule of the status line and one sentence.
 
+## Compakt circuits (requested 2026-12-05)
+
+Request: with the mod `compaktcircuit` switched on in a project, load a blueprint or book that holds a compakt circuit processor, edit the processor's inner circuit, and save it back into the blueprint. The mod's source is at `~/factorio/other/compaktcircuit` (reading allowed).
+
+Model: as with books, one level deeper. The project keeps the outer blueprint or book as the game wrote it; a processor's `tags.blueprint` (a blueprint string) is the circuit that is chosen and edited; export writes it back into that processor's tags. A nested processor is a processor entity in the inner blueprint with its own `tags.blueprint`, so the path continues into it and a write re-encodes every level above.
+
+Decisions of the user (2026-12-05):
+
+- First version is a faithful round trip. Connection points, displays and inputs show their information in the inspector and are not editable.
+- A nested processor's innards stay in the source text as its tag (a long base64 string); nothing is stored outside the source.
+- The mod and its dependency `flib` (read from the user's mods folder) may be loaded into the sandboxed headless game for the probe.
+- A circuit that leaves the mod's 32 by 32 editing area gets a warning.
+
+Stages:
+
+1. Recording with the real game (probe `make probe-compakt-circuit`, fixture, audit section). In work.
+2. Entity tags kept on every kind of entity through import, source and export (language change).
+3. With the mod on, processors are kept as entities although no wire connects to them.
+4. Blueprint package: list the compakt circuits of a blueprint or book (nested included), read one out, write one back; limits across levels.
+5. Project and session: the stored book becomes "book or blueprint"; the origin path can continue into a processor.
+6. Dialogs: import and choose lists, export into the processor, status line. End-to-end spec on the user's word.
+7. The game with the mod imports what the editor wrote (probe).
+
+Known from the source, to be confirmed by stage 1:
+
+- `compaktcircuit-iopoint` entities in an inner blueprint (the connection points of a nested processor) name their processor by `proc_index`, its position in the entity list. An export that renumbers entities has to rewrite it.
+- `set_tags` reads `tags.blueprint` and falls back to `tags.circuits`; a stale `circuits` is to be dropped on write.
+- Open: what a named `model` does when the innards differ from the stored model; where inner lamps show on the processor (computed by the mod on save in the game).
+
 ## Custom combinators (discussed 2026-11-18, parked by the user)
 
 The user: "ok, let's table this, store what we discussed so that we can pick this up later. For now ... I want to wrap up the blueprint work before we go to custom combinators." Nothing below is built or decided; it is the state of a design conversation.
