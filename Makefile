@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 ENV := source scripts/env.sh &&
 
-.PHONY: install build typecheck test e2e run package dmg catalog examples probe-wire-reach probe-blueprints probe-blank-condition probe-blueprint-book clean
+.PHONY: install build typecheck test e2e run package dmg catalog examples probe-wire-reach probe-blueprints probe-blank-condition probe-blueprint-book probe-compakt-circuit clean
 
 install:
 	$(ENV) npm install && node node_modules/electron/install.js
@@ -51,6 +51,11 @@ probe-blank-condition:
 # Records tests/fixtures/game/F-30-blueprint-book.json from the installed game: how it writes and reads a blueprint book.
 probe-blueprint-book:
 	$(ENV) npm run probe-blueprint-book
+
+# Records tests/fixtures/game/F-31-compakt-circuit.json from the installed game with the mod "Compakt circuits": how the mod stores a circuit in a blueprint.
+# The mod is read from COMPAKT_CIRCUIT_MOD and the mods it requires from FACTORIO_MODS (see tools/game-probe/compakt-circuit.mjs --help).
+probe-compakt-circuit:
+	$(ENV) npm run probe-compakt-circuit
 
 clean:
 	rm -rf dist .runtime

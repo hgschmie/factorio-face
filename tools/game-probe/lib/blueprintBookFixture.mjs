@@ -107,7 +107,7 @@ export function fixtureErrors(fixture) {
  * A value as JSON text that is spread over lines as far as `shape` says: a number of levels, or per key of an object the shape
  * of its value; everything below is one line.
  */
-function render(value, shape, indent) {
+export function render(value, shape, indent) {
   if (!shape || value === null || typeof value !== "object" || Object.keys(value).length === 0) return JSON.stringify(value);
   const inner = `${indent}  `;
   const below = (key) => (typeof shape === "number" ? shape - 1 : shape[key]);

@@ -19,7 +19,8 @@
     "probe-wire-reach": "node tools/game-probe/wire-reach.mjs",
     "probe-blueprints": "node tools/game-probe/blueprints.mjs",
     "probe-blank-condition": "node tools/game-probe/blank-condition.mjs",
-    "probe-blueprint-book": "node tools/game-probe/blueprint-book.mjs"
+    "probe-blueprint-book": "node tools/game-probe/blueprint-book.mjs",
+    "probe-compakt-circuit": "node tools/game-probe/compakt-circuit.mjs"
   },
   "dependencies": {
     "react": "19.3.1",

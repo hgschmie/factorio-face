@@ -43,7 +43,7 @@ source scripts/env.sh
 | `make typecheck` | typecheck alone |
 | `make examples` | writes the example projects in `examples/` from `tools/examples` |
 | `make catalog` | regenerates the built-in game data from the installed game |
-| `make probe-wire-reach`, `make probe-blueprints`, `make probe-blank-condition`, `make probe-blueprint-book` | record fixtures in `tests/fixtures/game` from the installed game |
+| `make probe-wire-reach`, `make probe-blueprints`, `make probe-blank-condition`, `make probe-blueprint-book`, `make probe-compakt-circuit` | record fixtures in `tests/fixtures/game` from the installed game |
 | `make clean` | removes `dist/` and `.runtime/` |
 
 One end-to-end spec alone:
