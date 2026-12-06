@@ -9,6 +9,7 @@ import {
   PROJECT_FILE_EXTENSION,
   PROJECT_FORMAT_VERSION,
   PROJECT_FORMAT_VERSION_WITH_BOOK,
+  PROJECT_FORMAT_VERSION_WITH_COMPAKT,
   type CircuitFile,
   type CustomSignal,
   type CustomSignalGroup,
@@ -179,15 +180,39 @@ function parseBookOrigin(value: unknown): readonly number[] {
   return origin.map((position) => (typeof position === "number" && Number.isInteger(position) && position >= 0 && position <= LIMITS.bookOriginIndex ? position : fail(`The origin in the blueprint book must be whole numbers from 0 to ${LIMITS.bookOriginIndex}`)));
 }
 
-/** The blueprint book of a project, from the renderer or from a project file: a blueprint string of bounded length and an optional origin. Anything else of it is dropped. */
+/** The processors of an origin: whole numbers from 0, at least one, bounded in count and in value. */
+function parseOriginProcessors(value: unknown): readonly number[] {
+  const processors = parseArray(value, "The processors of the origin", LIMITS.compaktOriginDepth);
+  if (processors.length === 0) fail("The processors of the origin must not be empty");
+  const bounded = (position: unknown): position is number => typeof position === "number" && Number.isInteger(position) && position >= 0 && position <= LIMITS.compaktOriginIndex;
+  return processors.map((position) => (bounded(position) ? position : fail(`The processors of the origin must be whole numbers from 0 to ${LIMITS.compaktOriginIndex}`)));
+}
+
+/** What a project says of its kept item beside the string: whether it is a single blueprint, and where the circuit came from. In the order face.json has them. */
+function parseKeptFields(value: Record<string, unknown>): ManifestBook {
+  if (value.kind !== undefined && value.kind !== "blueprint") fail('The kind of the kept item must be "blueprint" when it is given');
+  if (value.kind !== undefined && value.origin !== undefined) fail("A kept blueprint is no book: it has no origin in a book");
+  const kept: ManifestBook = {
+    ...(value.kind === undefined ? {} : { kind: value.kind }),
+    ...(value.origin === undefined ? {} : { origin: parseBookOrigin(value.origin) }),
+    ...(value.processors === undefined ? {} : { processors: parseOriginProcessors(value.processors) }),
+  };
+  if (kept.processors && !kept.kind && !kept.origin) fail("The processors of an origin in a book need the blueprint of the book they are in");
+  return kept;
+}
+
+/**
+ * The blueprint book or kept blueprint of a project, from the renderer or from a project file: a blueprint string of bounded
+ * length, and optionally its kind and the origin. Anything else of it is dropped. What the string holds is not looked at here.
+ */
 export function parseProjectBook(value: unknown): ProjectBook {
   if (!isRecord(value)) fail("The blueprint book must be an object");
   const string = parseBlueprintString(value.string, "The blueprint book", "The blueprint book is not a blueprint string");
-  return { string, ...(value.origin === undefined ? {} : { origin: parseBookOrigin(value.origin) }) };
+  return { string, ...parseKeptFields(value) };
 }
 
-/** What face.json says of the book of a project: that the project file holds one, as the entry `BOOK_FILE_NAME`, and the origin. */
-export type ManifestBook = Pick<ProjectBook, "origin">;
+/** What face.json says of the kept item of a project: that the project file holds one, as the entry `BOOK_FILE_NAME`, its kind and the origin. */
+export type ManifestBook = Pick<ProjectBook, "kind" | "origin" | "processors">;
 
 /** face.json as read: the manifest, and `book` when the file says it has one. */
 export interface ManifestFile {
@@ -199,13 +224,13 @@ function parseManifestBook(value: unknown): ManifestBook {
   if (!isRecord(value)) fail("The blueprint book of the manifest must be an object");
   // One book, in one entry whose name is fixed: a name of the file's choosing could be that of the manifest or of a circuit.
   if (value.file !== BOOK_FILE_NAME) fail(`The blueprint book of a project is its entry ${BOOK_FILE_NAME}; the manifest names another one`);
-  return value.origin === undefined ? {} : { origin: parseBookOrigin(value.origin) };
+  return parseKeptFields(value);
 }
 
 const MANIFEST_FIELDS: ReadonlySet<string> = new Set(["formatVersion", "name", "gameVersion", "modules", "customSignalGroups", "circuits", "wireReach", "gameMods", "book"]);
 
 function parseFormatVersion(value: unknown): ProjectFormatVersion {
-  return value === PROJECT_FORMAT_VERSION || value === PROJECT_FORMAT_VERSION_WITH_BOOK ? value : fail(`Unsupported project format version: ${JSON.stringify(value)}`);
+  return value === PROJECT_FORMAT_VERSION || value === PROJECT_FORMAT_VERSION_WITH_BOOK || value === PROJECT_FORMAT_VERSION_WITH_COMPAKT ? value : fail(`Unsupported project format version: ${JSON.stringify(value)}`);
 }
 
 function parseJsonValue(value: unknown, what: string, depth: number): JsonValue {
@@ -258,7 +283,8 @@ export function parseManifest(value: unknown): ProjectManifest {
 
 /**
  * The content of face.json: known fields are validated as in `parseManifest`, every other top-level field is kept in `extras`.
- * `book` is taken whatever the format version says, so a file of version 1 can have a book and one of version 2 can have none.
+ * `book` is taken whatever the format version says, so a file of version 1 can have a book and one of version 2 can have none,
+ * and what version 3 is for (a kept blueprint, processors in the origin) is read in a file of any version.
  */
 export function parseManifestFile(value: unknown): ManifestFile {
   if (!isRecord(value)) fail("Project manifest must be an object");
@@ -271,13 +297,15 @@ export function parseManifestFile(value: unknown): ManifestFile {
 
 /**
  * The content of face.json for a manifest, and for the book of the project when it has one: unknown fields return to the top
- * level, after the known ones. The format version is set here and nowhere else: the one for a book with a book, else the one
- * every build reads, whatever the manifest says.
+ * level, after the known ones. The format version is set here and nowhere else, whatever the manifest says: the lowest one
+ * whose builds know everything the file has. That is the one for compakt circuits with a kept blueprint or with processors in
+ * the origin, the one for a book with any other book, else the one every build reads.
  */
 export function manifestFileContent(manifest: ProjectManifest, book?: ManifestBook): Record<string, JsonValue> {
   const { extras, ...known } = manifest;
-  const content: Record<string, JsonValue> = { ...(known as unknown as Record<string, JsonValue>), formatVersion: book ? PROJECT_FORMAT_VERSION_WITH_BOOK : PROJECT_FORMAT_VERSION };
-  if (book) content.book = { file: BOOK_FILE_NAME, ...(book.origin ? { origin: book.origin } : {}) };
+  const formatVersion = !book ? PROJECT_FORMAT_VERSION : book.kind || book.processors ? PROJECT_FORMAT_VERSION_WITH_COMPAKT : PROJECT_FORMAT_VERSION_WITH_BOOK;
+  const content: Record<string, JsonValue> = { ...(known as unknown as Record<string, JsonValue>), formatVersion };
+  if (book) content.book = { file: BOOK_FILE_NAME, ...(book.kind ? { kind: book.kind } : {}), ...(book.origin ? { origin: book.origin } : {}), ...(book.processors ? { processors: book.processors } : {}) };
   for (const [key, item] of Object.entries(extras ?? {})) Object.defineProperty(content, key, { value: item, enumerable: true, writable: true, configurable: true });
   return content;
 }

@@ -22,12 +22,19 @@ export const PROJECT_FORMAT_VERSION = 1;
  * it must refuse the file: that is all the higher number is for. Everything else is as in version 1.
  */
 export const PROJECT_FORMAT_VERSION_WITH_BOOK = 2;
-/** The versions this build reads. Which one a file gets is decided when it is written, from whether the project has a book. */
-export type ProjectFormatVersion = typeof PROJECT_FORMAT_VERSION | typeof PROJECT_FORMAT_VERSION_WITH_BOOK;
+/**
+ * The format version of a project file whose kept item is a single blueprint, or whose circuit came from a compakt circuit
+ * processor (`ProjectBook.kind`, `ProjectBook.processors`). A build that knows books only would take the blueprint for a book
+ * that cannot be read and would drop the processors of the origin on a save, so it must refuse the file. Everything else is as
+ * in version 2.
+ */
+export const PROJECT_FORMAT_VERSION_WITH_COMPAKT = 3;
+/** The versions this build reads. Which one a file gets is decided when it is written, from what the project keeps: the lowest one that says it. */
+export type ProjectFormatVersion = typeof PROJECT_FORMAT_VERSION | typeof PROJECT_FORMAT_VERSION_WITH_BOOK | typeof PROJECT_FORMAT_VERSION_WITH_COMPAKT;
 /** A project is one file with this extension: a zip archive. */
 export const PROJECT_FILE_EXTENSION = ".faceproj";
 export const MANIFEST_FILE_NAME = "face.json";
-/** The entry of a project file that holds its blueprint book. Not a circuit file name: those end in `CIRCUIT_FILE_EXTENSION`. */
+/** The entry of a project file that holds its blueprint book, or the single blueprint it keeps. Not a circuit file name: those end in `CIRCUIT_FILE_EXTENSION`. */
 export const BOOK_FILE_NAME = "book.txt";
 export const CIRCUIT_FILE_EXTENSION = ".face";
 export const DEFAULT_CIRCUIT_FILE = "main.face";
@@ -69,6 +76,10 @@ export const LIMITS = {
   bookOriginDepth: 64,
   /** The highest position in the origin of a project's book. The game counts the slots of an inventory, and so of a book, in 16 bits (`ItemStackIndex`). */
   bookOriginIndex: 65_535,
+  /** Processors in the origin of a project's circuit, one inside the other: as deep as compakt circuits are followed (`MAX_PROCESSOR_DEPTH` of @face/blueprints). */
+  compaktOriginDepth: 16,
+  /** The highest position of a processor in the entity list of its blueprint. A blueprint the importer reads unpacks to 32 MiB at most, which is fewer entities than this. */
+  compaktOriginIndex: 16_777_215,
   /** Modules the application settings hold hidden signals or entities for. */
   hiddenModules: 2000,
   /** Hidden signals and entities of all modules together. */
@@ -82,6 +93,8 @@ export const BLUEPRINT_FILE_EXTENSION = ".txt";
 
 // Project format (ADR 0001, item 6): a zip archive (*.faceproj) with face.json and the *.face sources at its root; assets/ is reserved for custom icons.
 // A project can hold one blueprint book of the game, as the entry book.txt; face.json names it, and the format version is then 2 instead of 1.
+// In place of a book it can keep a single blueprint that holds compakt circuits, in the same entry, and the origin of its circuit can lead on
+// into processors: the format version is then 3.
 
 export interface CustomSignal {
   readonly name: string;
@@ -144,16 +157,31 @@ export interface CircuitFile {
   readonly source: string;
 }
 
-/** A blueprint book of the game that a project holds, kept as the game wrote it. In the project file: the entry `BOOK_FILE_NAME`, and `book` in face.json. */
+/**
+ * What a project keeps of the game as the game wrote it: a blueprint book, or a single blueprint that holds compakt circuits
+ * (`kind`). In the project file: the entry `BOOK_FILE_NAME`, and `book` in face.json. `origin` and `processors` together are
+ * where the circuit of the project came from, a `CompaktPath` of @face/blueprints: the item, then the processors.
+ */
 export interface ProjectBook {
-  /** The blueprint string of the book: the character `0` and base64, at most `LIMITS.blueprintStringLength` characters. */
+  /** The blueprint string of the book or blueprint: the character `0` and base64, at most `LIMITS.blueprintStringLength` characters. */
   readonly string: string;
+  /** Present when the kept item is a single blueprint and no book. It has no `origin` then: the blueprint is the item. */
+  readonly kind?: "blueprint";
   /**
    * The item of the book the circuit of the project came from: its positions in the nested `blueprints` lists of the book, from
    * the outermost one in. Never empty; absent when the circuit came from none of them.
    */
   readonly origin?: readonly number[];
+  /**
+   * The compakt circuit the circuit of the project came from: from the blueprint that `origin` names (the kept blueprint itself
+   * without one) inwards, each the position of a processor in the `entities` list of the blueprint reached so far. Never empty;
+   * absent when the circuit is no compakt circuit.
+   */
+  readonly processors?: readonly number[];
 }
+
+/** What the kept item of a project is. */
+export type KeptItemKind = "book" | "blueprint";
 
 export interface ProjectData {
   readonly manifest: ProjectManifest;
@@ -345,6 +373,7 @@ export const SIMPLE_MENU_COMMANDS = [
   "file.exportBlueprint",
   "file.showBlueprint",
   "file.exportToBook",
+  "file.exportToProcessor",
   "file.chooseFromBook",
   "file.loadBook",
   "file.pasteBook",
@@ -403,6 +432,7 @@ export const CHANNELS = {
   applyGameData: "face:game-data:apply",
   gameDataRunChanged: "face:game-data:run-changed",
   setDirty: "face:dirty",
+  setKeptItem: "face:kept-item",
   menuCommand: "face:menu-command",
   saveBeforeClose: "face:save-before-close",
   saveBeforeCloseResult: "face:save-before-close:result",
@@ -492,6 +522,8 @@ export interface FaceApi {
   onGameDataRunChanged(listener: (run: GameDataRun) => void): () => void;
   /** Dirty-state handshake: main prompts on window close while the renderer reports unsaved changes. */
   setDirty(dirty: boolean): void;
+  /** What the project keeps of the game, for the labels of the File menu: a blueprint book, a single blueprint, or nothing (null). */
+  setKeptItem(kind: KeptItemKind | null): void;
   onMenuCommand(listener: (command: MenuCommand) => void): () => void;
   /** Called when the user chose Save in the close prompt. Resolve true once the project is saved; false keeps the window open. */
   onSaveBeforeClose(handler: () => Promise<boolean>): () => void;

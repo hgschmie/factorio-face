@@ -45,21 +45,43 @@ export function splitPath(path: string): readonly [head: string, tail: string] {
 }
 
 export interface BookLine {
-  /** "Book: Probe", or that the book cannot be read. */
+  /** "Book: Probe", "Blueprint: Adder" for a kept blueprint, or that it cannot be read. */
   readonly label: string;
-  /** "Blueprint: third": the blueprint the circuit came from; null when it came from none. */
+  /**
+   * "Blueprint: third", "Blueprint: third > Processor 'Adder'": the blueprint and the compakt circuit the circuit came from;
+   * for a kept blueprint the processor alone. Null when the circuit came from none.
+   */
   readonly origin: string | null;
   /** The whole of it in sentences, for the tooltip: the line itself clips long labels. */
   readonly title: string;
 }
 
-/** The blueprint book of the project in the status line: its label and the blueprint the circuit came from. The labels are bounded by the session. */
-export function bookLine(book: Pick<BookView, "label" | "originLabel" | "problem">): BookLine {
-  if (book.problem !== null) return { label: "Book cannot be read", origin: null, title: book.problem };
-  const from = book.originLabel === null ? "The circuit came from none of its blueprints." : `The circuit came from its blueprint "${book.originLabel}", or was last exported to it.`;
+type KeptLine = Pick<BookView, "label" | "originLabel" | "problem"> & Partial<Pick<BookView, "kind" | "originWay">>;
+
+/**
+ * The blueprint book or kept blueprint of the project in the status line: its label, and the blueprint and the processor the
+ * circuit came from. Of processors inside processors the line names the innermost, after "..."; the tooltip has the whole way.
+ * The labels are bounded by the session.
+ */
+export function bookLine(book: KeptLine): BookLine {
+  const single = book.kind === "blueprint";
+  if (book.problem !== null) return { label: single ? "Kept blueprint cannot be read" : "Book cannot be read", origin: null, title: book.problem };
+  const way = book.originWay ?? [];
+  const processor = way.length === 0 ? null : `${way.length > 1 ? "... > " : ""}Processor '${way[way.length - 1]}'`;
+  const inside = `the circuit inside ${way.length > 1 ? "its processors" : "its processor"} ${way.map((label) => `"${label}"`).join(" > ")}`;
+  if (single) {
+    const from = processor === null ? "The circuit is none of its compakt circuits." : `The circuit came from ${inside}, or was last exported to it.`;
+    return { label: `Blueprint: ${book.label}`, origin: processor, title: `The project keeps the blueprint "${book.label}". ${from} Press to choose a circuit of the blueprint.` };
+  }
+  const from =
+    book.originLabel === null
+      ? "The circuit came from none of its blueprints."
+      : processor === null
+        ? `The circuit came from its blueprint "${book.originLabel}", or was last exported to it.`
+        : `The circuit came from its blueprint "${book.originLabel}", from ${inside}, or was last exported to it.`;
   return {
     label: `Book: ${book.label}`,
-    origin: book.originLabel === null ? null : `Blueprint: ${book.originLabel}`,
+    origin: book.originLabel === null ? null : `Blueprint: ${book.originLabel}${processor === null ? "" : ` > ${processor}`}`,
     title: `The project holds the blueprint book "${book.label}". ${from} Press to choose a blueprint of the book.`,
   };
 }

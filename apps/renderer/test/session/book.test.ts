@@ -174,7 +174,7 @@ describe("a stored book", () => {
   it("that does not decode or is no book is kept as it is, with what is wrong and nothing to show", () => {
     const damaged = storedBook(GAME_BOOK.slice(0, 80));
     expect(damaged).toEqual({ ok: false, string: GAME_BOOK.slice(0, 80), problem: "The blueprint book of this project cannot be read. The blueprint string is damaged or incomplete: it cannot be unpacked. It stays in the project file as it is until it is removed." });
-    expect(bookView(damaged, [0])).toEqual({ label: "Blueprint book", rows: [], unlisted: 0, origin: null, originLabel: null, problem: damaged.ok ? null : damaged.problem });
+    expect(bookView(damaged, [0])).toEqual({ kind: "book", label: "Blueprint book", rows: [], unlisted: 0, origin: null, originLabel: null, originProcessors: [], originWay: [], problem: damaged.ok ? null : damaged.problem });
     const foreign = encodeBlueprintString(blueprint({ entities: [lamp(1, 0)] }));
     expect(storedBook(foreign)).toMatchObject({ ok: false, string: foreign, problem: expect.stringContaining("cannot be read. This is a blueprint, not a blueprint book. It stays") });
     for (const text of ["", "0", "hello", "{}", encodeBlueprintString({ upgrade_planner: {} }), encodeBlueprintString([1])]) expect(storedBook(text), text).toMatchObject({ ok: false, string: text });
@@ -290,7 +290,7 @@ describe("a project with a book", () => {
     await session.commands.loadProject("/projects/p");
     const problem = `The blueprint book of this project cannot be read. ${reason} It stays in the project file as it is until it is removed.`;
     expect(session.state).toMatchObject({ error: problem, source: PLACED, editable: true, project: { dirty: false } });
-    expect(session.state.book).toEqual({ label: "Blueprint book", rows: [], unlisted: 0, origin: null, originLabel: null, problem });
+    expect(session.state.book).toEqual({ kind: "book", label: "Blueprint book", rows: [], unlisted: 0, origin: null, originLabel: null, originProcessors: [], originWay: [], problem });
 
     expect(session.commands.chooseFromBook([0])).toEqual({ ok: false, message: problem });
     expect(session.commands.exportToBook({ type: "add", path: [] })).toEqual({ ok: false, reason: "book", message: problem });

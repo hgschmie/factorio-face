@@ -167,7 +167,7 @@ describe("manifest", () => {
 
   it("validates known fields of face.json as strictly as before", () => {
     expect(() => parseManifestFile({ ...manifest, circuits: ["../main.face"], note: "x" })).toThrow(ValidationError);
-    expect(() => parseManifestFile({ ...manifest, formatVersion: 3 })).toThrow(/Unsupported project format version: 3/);
+    expect(() => parseManifestFile({ ...manifest, formatVersion: 4 })).toThrow(/Unsupported project format version: 4/);
     expect(() => parseManifestFile([])).toThrow(ValidationError);
   });
 
@@ -258,7 +258,7 @@ describe("manifest", () => {
   });
 
   it.each([
-    ["a version of a later build", { ...manifest, formatVersion: 3 }],
+    ["a version of a later build", { ...manifest, formatVersion: 4 }],
     ["a version that is none", { ...manifest, formatVersion: "1" }],
     ["no version", { ...manifest, formatVersion: undefined }],
     ["missing name", { ...manifest, name: undefined }],
@@ -290,6 +290,60 @@ describe("format version", () => {
       expect(manifestFileContent({ ...manifest, formatVersion })).toEqual(manifest);
       expect(manifestFileContent({ ...manifest, formatVersion }, {})).toEqual({ ...manifest, formatVersion: 2, book: { file: "book.txt" } });
       expect(manifestFileContent({ ...manifest, formatVersion }, { origin: [2, 0] })).toEqual({ ...manifest, formatVersion: 2, book: { file: "book.txt", origin: [2, 0] } });
+    }
+  });
+});
+
+describe("kept blueprint and compakt circuit origin of a project", () => {
+  const string = "0eNqVkMEKwjAQRH9l2XMQe1DBq78h";
+  const deepest = Array.from({ length: LIMITS.compaktOriginDepth }, () => LIMITS.compaktOriginIndex);
+
+  it("takes the kind and the processors beside the string and the origin, and nothing else", () => {
+    expect(parseProjectBook({ string, kind: "blueprint" })).toEqual({ string, kind: "blueprint" });
+    expect(parseProjectBook({ string, kind: "blueprint", processors: [8, 3] })).toEqual({ string, kind: "blueprint", processors: [8, 3] });
+    expect(parseProjectBook({ string, origin: [2, 0], processors: deepest, way: ["a"], blueprint: "0eNq" })).toEqual({ string, origin: [2, 0], processors: deepest });
+    expect(Object.keys(parseProjectBook({ processors: [1], origin: [0], string }))).toEqual(["string", "origin", "processors"]);
+    for (const book of [{ string, kind: "blueprint" as const, processors: [0] }, { string, origin: [1], processors: [2] }]) {
+      expect(parseProjectData({ ...data, book })).toEqual({ ...data, book });
+      expect(parseSaveProjectRequest({ path: null, data: { ...data, book } }).data.book).toEqual(book);
+    }
+  });
+
+  it.each([
+    ["a kind that is not blueprint", { kind: "book" }, /kind of the kept item/],
+    ["a kind that is no text", { kind: true }, /kind of the kept item/],
+    ["a kept blueprint with an origin in a book", { kind: "blueprint", origin: [0] }, /no origin in a book/],
+    ["processors that are no list", { processors: "8" }, /processors of the origin/i],
+    ["processors in a book without its blueprint", { processors: [1] }, /need the blueprint of the book/],
+    ["no processors", { processors: [] }, /must not be empty/],
+    ["too many processors", { processors: [...deepest, 0] }, /processors of the origin/i],
+    ["a fraction", { processors: [1.5] }, /whole numbers/],
+    ["a negative position", { processors: [-1] }, /whole numbers/],
+    ["a text", { processors: ["1"] }, /whole numbers/],
+    ["a position that JSON cannot hold", { processors: [Number.NaN] }, /whole numbers/],
+    ["a position beyond the limit", { processors: [LIMITS.compaktOriginIndex + 1] }, /whole numbers/],
+  ])("refuses %s", (_name, fields, message) => {
+    expect(() => parseProjectBook({ string, ...fields })).toThrow(message);
+    expect(() => parseProjectData({ ...data, book: { string, ...fields } })).toThrow(ValidationError);
+    expect(() => parseManifestFile({ ...manifest, formatVersion: 3, book: { file: "book.txt", ...fields } })).toThrow(message);
+  });
+
+  it("writes version 3 for a kept blueprint or processors in the origin, and versions 1 and 2 as before", () => {
+    for (const formatVersion of [1, 2, 3] as const) {
+      expect(manifestFileContent({ ...manifest, formatVersion })).toEqual(manifest);
+      expect(manifestFileContent({ ...manifest, formatVersion }, { origin: [2, 0] })).toEqual({ ...manifest, formatVersion: 2, book: { file: "book.txt", origin: [2, 0] } });
+      expect(manifestFileContent({ ...manifest, formatVersion }, { kind: "blueprint" })).toEqual({ ...manifest, formatVersion: 3, book: { file: "book.txt", kind: "blueprint" } });
+      expect(manifestFileContent({ ...manifest, formatVersion }, { kind: "blueprint", processors: [8] })).toEqual({ ...manifest, formatVersion: 3, book: { file: "book.txt", kind: "blueprint", processors: [8] } });
+      expect(manifestFileContent({ ...manifest, formatVersion }, { origin: [1], processors: [8, 3] })).toEqual({ ...manifest, formatVersion: 3, book: { file: "book.txt", origin: [1], processors: [8, 3] } });
+    }
+    // The same text as a build before compakt circuits wrote: the keys in their order, nothing added.
+    expect(JSON.stringify(manifestFileContent({ ...manifest, formatVersion: 1 }, { origin: [2, 0] }))).toBe(JSON.stringify({ ...manifest, formatVersion: 2, book: { file: "book.txt", origin: [2, 0] } }));
+  });
+
+  it("reads face.json of version 3, and what it is for in a file of an older version", () => {
+    expect(parseManifestFile({ ...manifest, formatVersion: 3 })).toEqual({ manifest: { ...manifest, formatVersion: 3 } });
+    for (const formatVersion of [1, 2, 3]) {
+      expect(parseManifestFile({ ...manifest, formatVersion, book: { file: "book.txt", kind: "blueprint", processors: [8] } })).toEqual({ manifest: { ...manifest, formatVersion }, book: { kind: "blueprint", processors: [8] } });
     }
   });
 });

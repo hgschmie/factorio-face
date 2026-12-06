@@ -7,10 +7,11 @@
 // - analysis results are only taken over for the document version they were requested for;
 // - nothing in the simulation path touches the document.
 import type { Extension, Transaction } from "@codemirror/state";
+import type { Blueprint, CompaktEntry, CompaktPath } from "@face/blueprints";
 import { currentCatalog, type Catalog } from "@face/catalog";
 import { executeCommand, type EditCommand, type EditResult, type ParseResult } from "@face/language";
 import { canRotate, DEFAULT_FACING, facingOf, isPrototypeName, isWireReach, tileCenter, tileOrigin, wireKey, type Circuit, type Direction, type Entity, type EntityId, type Point, type PrototypeName } from "@face/model";
-import type { FaceApi, HiddenModuleItems, IpcResult, LoadedProject, ProjectBook } from "../../../desktop/src/ipc.ts";
+import type { FaceApi, HiddenModuleItems, IpcResult, KeptItemKind, LoadedProject, ProjectBook } from "../../../desktop/src/ipc.ts";
 import { arrangeBoard, blockedMoves, blockedTurn, canStandAt, derivedTiles, editPositionOf } from "../canvas/board.ts";
 import { blockedFlip, flipCards, flipTiles } from "../canvas/flip.ts";
 import { editorChrome } from "../editor/extensions.ts";
@@ -25,11 +26,14 @@ import {
 } from "../workbench/controller.ts";
 import { listOrder } from "../workbench/moduleOrder.ts";
 import { Analysis } from "./analysis.ts";
-import { circuitBlueprint, exportCircuit, importedProject, INVALID_SOURCE_PROBLEM, OPEN_PROJECT_HAD_OFF, originOf, readBlueprint, readBlueprintData, type ImportedBlueprint, type ImportedBook, type ImportModules } from "./blueprints.ts";
-import { bookFileName, bookView, NO_BOOK, readBookText, storedBook, writeToBook, type BookChoice, type BookExport, type BookTarget, type BookView, type StoredBook } from "./book.ts";
+import { circuitBlueprint, exportCircuit, importedProject, INVALID_SOURCE_PROBLEM, OPEN_PROJECT_HAD_OFF, originOf, originProcessors, readBlueprint, readBlueprintData, type ImportedBlueprint, type ImportedBook, type ImportModules } from "./blueprints.ts";
+import {
+  bookFileName, bookView, circuitAt, NO_BOOK, NO_CIRCUIT, processorPreview, readBookText, storedBook, writeToBook, writeToProcessor,
+  type BookChoice, type BookExport, type BookTarget, type BookView, type ProcessorExport, type ProcessorPreview, type ReadableBook, type StoredBook,
+} from "./book.ts";
 import { CatalogService } from "./catalogService.ts";
 import { clipboardText, pasteShift, readClipboardText } from "./clipboard.ts";
-import { SourceDocument } from "./document.ts";
+import { SourceDocument, type TextOrigin } from "./document.ts";
 import { checkDraft, normalizeEntity } from "./drafts.ts";
 import { languageSupport, lintTransaction } from "./editorSupport.ts";
 import { createCatalogEnvironment } from "./environment.ts";
@@ -95,7 +99,9 @@ export class ProjectSession {
   private bookEpoch = 0;
   /** `bookString` decoded: made when first asked for and kept while the string is the same. */
   private decodedBook: StoredBook | undefined;
-  private shownBook: { readonly book: StoredBook; readonly origin: readonly number[] | undefined; readonly view: BookView } | undefined;
+  /** What the kept item is: a book unless the project says it is a single blueprint. A string that holds something else is one that cannot be read. */
+  private keptKind: KeptItemKind = "book";
+  private shownBook: { readonly book: StoredBook; readonly origin: TextOrigin | undefined; readonly view: BookView } | undefined;
   private epoch = 0;
   /** The catalog as a new project has it, which is what an imported blueprint starts from. Made on first use. */
   private importServices: CatalogService | undefined;
@@ -138,6 +144,7 @@ export class ProjectSession {
     this.file = file;
     this.settings = settings;
     this.bookString = book?.string;
+    this.keptKind = book?.kind ?? "book";
     this.hidden = hiddenItems(options.hidden ?? []);
     this.services = this.servicesFor(settings.modules);
     this.simulation = new SimulationRunner(createCatalogEnvironment(this.catalog, this.services.enabled), () => this.touch(), options.scheduler);
@@ -146,7 +153,7 @@ export class ProjectSession {
       applied: (transactions) => this.documentApplied(transactions),
       settled: () => this.leave(),
       replaced: () => this.analyze(),
-    }, this.originIn(book?.origin));
+    }, this.originIn(book?.origin, book?.processors));
     this.commands = this.createCommands();
     this.depth++;
     this.analyze();
@@ -245,22 +252,38 @@ export class ProjectSession {
 
   // The blueprint book of the project
 
-  /** The item of the book the circuit came from. It follows undo and redo, because it is part of the document's state. */
-  private get origin(): readonly number[] | undefined {
+  /**
+   * The item of the book and the compakt circuit the circuit came from. It follows undo and redo, because it is part of the
+   * document's state. The same object until it changes.
+   */
+  private get origin(): TextOrigin | undefined {
     const origin = this.document.origin;
-    return this.bookString !== undefined && origin?.book === this.bookEpoch ? origin.path : undefined;
+    return this.bookString !== undefined && origin?.book === this.bookEpoch ? origin : undefined;
   }
 
-  /** `path` as an origin of the book the session holds now. */
-  private originIn(path: readonly number[] | undefined): { readonly book: number; readonly path: readonly number[] } | undefined {
-    const origin = originOf(path);
-    return origin && { book: this.bookEpoch, path: origin };
-  }
-
-  /** The book as the project file holds it. */
-  private get book(): ProjectBook | undefined {
+  /** The origin as a path into the kept item when it is a compakt circuit. */
+  private get originCircuit(): CompaktPath | undefined {
     const origin = this.origin;
-    return this.bookString === undefined ? undefined : { string: this.bookString, ...(origin && { origin }) };
+    return origin?.processors && { item: origin.path, processors: origin.processors };
+  }
+
+  /**
+   * `path` and `processors` as an origin of the book or kept blueprint the session holds now. Without a path it is a compakt
+   * circuit of the kept blueprint itself; the kept blueprint itself is no origin that is noted.
+   */
+  private originIn(path: readonly number[] | undefined, processors?: readonly number[]): TextOrigin | undefined {
+    const item = originOf(path);
+    const inside = originProcessors(processors);
+    if (item) return { book: this.bookEpoch, path: item, ...(inside && { processors: inside }) };
+    return inside && (path === undefined || path.length === 0) ? { book: this.bookEpoch, path: [], processors: inside } : undefined;
+  }
+
+  /** The book or kept blueprint as the project file holds it. */
+  private get book(): ProjectBook | undefined {
+    if (this.bookString === undefined) return undefined;
+    const origin = this.origin;
+    const blueprint = this.keptKind === "blueprint";
+    return { string: this.bookString, ...(blueprint && { kind: "blueprint" as const }), ...(origin && origin.path.length > 0 && !blueprint && { origin: origin.path }), ...(origin?.processors && { processors: origin.processors }) };
   }
 
   private get dirty(): boolean {
@@ -269,7 +292,7 @@ export class ProjectSession {
 
   private storedBook(): StoredBook | undefined {
     if (this.bookString === undefined) return undefined;
-    if (this.decodedBook?.string !== this.bookString) this.decodedBook = storedBook(this.bookString);
+    if (this.decodedBook?.string !== this.bookString) this.decodedBook = storedBook(this.bookString, this.keptKind);
     return this.decodedBook;
   }
 
@@ -278,7 +301,7 @@ export class ProjectSession {
     const book = this.storedBook();
     if (!book) return null;
     const origin = this.origin;
-    if (this.shownBook?.book !== book || this.shownBook.origin !== origin) this.shownBook = { book, origin, view: bookView(book, origin) };
+    if (this.shownBook?.book !== book || this.shownBook.origin !== origin) this.shownBook = { book, origin, view: bookView(book, origin?.path, origin?.processors, this.keptKind) };
     return this.shownBook.view;
   }
 
@@ -286,18 +309,20 @@ export class ProjectSession {
   private replaceBook(book: StoredBook | undefined): void {
     this.bookString = book?.string;
     this.decodedBook = book;
+    this.keptKind = "book";
     this.bookEpoch++;
     this.document.setOrigin(undefined);
   }
 
   /**
-   * Replaces the circuit by the blueprint at `path` of the book, as one step of the history that also sets the origin: an undo
-   * brings back the source and the origin before it. The modules the circuit needs are switched on, which is no part of that step.
+   * Replaces the circuit by the blueprint at `path` of the book, or by the compakt circuit inside its `processors`, as one step
+   * of the history that also sets the origin: an undo brings back the source and the origin before it. The modules the circuit
+   * needs are switched on, which is no part of that step.
    */
-  private chooseFromBook(path: readonly number[]): BookChoice {
+  private chooseFromBook(path: readonly number[], processors?: readonly number[]): BookChoice {
     const book = this.storedBook();
     if (!book?.ok) return { ok: false, message: book?.problem ?? NO_BOOK };
-    const reading = readBlueprintData(book.data, this.services.instruments, path, (source) => this.modulesNeeded(source, this.services), OPEN_PROJECT_HAD_OFF);
+    const reading = readBlueprintData(book.data, this.services.instruments, path, (source, also) => this.modulesNeeded(source, this.services, also), OPEN_PROJECT_HAD_OFF, processors);
     if (reading.kind !== "blueprint") return { ok: false, message: reading.message };
     const { name, source, modules, report } = reading.blueprint;
     this.change(() => {
@@ -310,7 +335,7 @@ export class ProjectSession {
       this.tool = SELECT_TOOL;
       this.displayMode = "blueprint";
       this.epoch++;
-      this.document.edit([{ from: 0, to: this.document.state.doc.length, insert: source }], false, this.originIn(path) ?? null);
+      this.document.edit([{ from: 0, to: this.document.state.doc.length, insert: source }], false, this.originIn(path, processors) ?? null);
     });
     return { ok: true, name, report };
   }
@@ -321,7 +346,9 @@ export class ProjectSession {
     if (!book?.ok) return { ok: false, reason: "book", message: book?.problem ?? NO_BOOK };
     const exported = this.editable ? circuitBlueprint(this.analysis.circuit, this.services.instruments) : { ok: false as const, problems: [INVALID_SOURCE_PROBLEM] };
     if (!exported.ok) return { ok: false, reason: "circuit", problems: exported.problems };
-    const written = writeToBook(book, this.origin, target, exported.blueprint);
+    // A circuit that came from inside a processor did not come from the blueprint around it: nothing of that blueprint is kept for it.
+    const origin = this.origin;
+    const written = writeToBook(book, origin?.processors ? undefined : origin?.path, target, exported.blueprint);
     if (!written.ok) return { ok: false, reason: "book", message: written.message };
     this.change(() => {
       this.bookString = written.book.string;
@@ -329,6 +356,44 @@ export class ProjectSession {
       this.document.setOrigin(this.originIn(written.path));
     });
     return { ok: true, path: written.path, warnings: exported.warnings };
+  }
+
+  /** The blueprint of the circuit for the processor at `target` of the kept item (the one the circuit came from without one), or what is in the way of it. */
+  private circuitFor(target: CompaktPath | undefined):
+    | { readonly ok: true; readonly book: ReadableBook; readonly path: CompaktPath; readonly entry: CompaktEntry; readonly blueprint: Blueprint; readonly warnings: readonly string[] }
+    | (ProcessorExport & { readonly ok: false }) {
+    const book = this.storedBook();
+    if (!book?.ok) return { ok: false, reason: "book", message: book?.problem ?? NO_BOOK };
+    const path = target ?? this.originCircuit;
+    const entry = path && circuitAt(book, path);
+    if (!path || !entry) return { ok: false, reason: "book", message: NO_CIRCUIT };
+    const exported = this.editable ? circuitBlueprint(this.analysis.circuit, this.services.instruments) : { ok: false as const, problems: [INVALID_SOURCE_PROBLEM] };
+    if (!exported.ok) return { ok: false, reason: "circuit", problems: exported.problems };
+    return { ok: true, book, path, entry, blueprint: exported.blueprint, warnings: exported.warnings };
+  }
+
+  /** What writing the circuit into the processor at `target` would do. It changes nothing. */
+  private previewProcessorExport(target?: CompaktPath): ProcessorPreview {
+    const circuit = this.circuitFor(target);
+    // An export keeps the order of the circuit, so a finding names its entities by their place.
+    return circuit.ok ? processorPreview(circuit.entry, circuit.blueprint, this.analysis.circuit.entities.map((entity) => entity.name), circuit.warnings) : circuit;
+  }
+
+  /**
+   * Writes the circuit into the processor at `target` of the kept item, which is then where the circuit came from. Like the book,
+   * the kept blueprint is no part of the history of the document: an undo does not bring the replaced circuit back.
+   */
+  private exportToProcessor(target?: CompaktPath): ProcessorExport {
+    const circuit = this.circuitFor(target);
+    if (!circuit.ok) return circuit;
+    const written = writeToProcessor(circuit.book, circuit.path, circuit.blueprint);
+    if (!written.ok) return { ok: false, reason: "book", message: written.message };
+    this.change(() => {
+      this.bookString = written.book.string;
+      this.decodedBook = written.book;
+      this.document.setOrigin(this.originIn(written.path.item, written.path.processors));
+    });
+    return { ok: true, path: written.path, warnings: circuit.warnings };
   }
 
   private servicesFor(modules: readonly string[]): CatalogService {
@@ -349,8 +414,8 @@ export class ProjectSession {
    * The modules a circuit needs on top of those of `services` (for an import those of a new project): every module a signal or an
    * entity of the circuit is of, with what it requires. `switchedOn` are the titles of what that adds, in the order of the rows of the project settings.
    */
-  private modulesNeeded(source: string, services: CatalogService): ImportModules {
-    const modules = services.withModulesOn(modulesUsedOff(source, services));
+  private modulesNeeded(source: string, services: CatalogService, also: readonly string[] = NO_MODULES): ImportModules {
+    const modules = services.withModulesOn([...modulesUsedOff(source, services), ...also]);
     if (!modules) return { modules: services.requested, switchedOn: NO_MODULES };
     return { modules, switchedOn: listOrder(services.modules.filter((module) => !module.enabled && modules.includes(module.name))).map((module) => module.title) };
   }
@@ -710,7 +775,7 @@ export class ProjectSession {
         return this.unwrap(await api.applyGameData()) !== undefined;
       },
 
-      readBlueprint: (text, select) => readBlueprint(text, this.freshServices().instruments, select, (source) => this.modulesNeeded(source, this.freshServices())),
+      readBlueprint: (text, select, processors) => readBlueprint(text, this.freshServices().instruments, select, (source, also) => this.modulesNeeded(source, this.freshServices(), also), processors),
       openBlueprint: (blueprint) => this.openImported(blueprint),
       openBook: (book) => this.openImported(book),
       chooseBlueprintFile: async () => {
@@ -738,8 +803,10 @@ export class ProjectSession {
         if (read.ok) this.change(() => this.replaceBook(read.book));
         return read.ok ? { ok: true } : read;
       },
-      chooseFromBook: (path) => this.chooseFromBook(path),
+      chooseFromBook: (path, processors) => this.chooseFromBook(path, processors),
       exportToBook: (target) => this.exportToBook(target),
+      previewProcessorExport: (target) => this.previewProcessorExport(target),
+      exportToProcessor: (target) => this.exportToProcessor(target),
       exportBook: () => {
         const book = this.storedBook();
         return book?.ok ? { ok: true, string: book.string } : { ok: false, message: book?.problem ?? NO_BOOK };
@@ -752,7 +819,7 @@ export class ProjectSession {
           return false;
         }
         const written = this.unwrap(await api.exportBlueprintFile({ name: bookFileName(book, this.settings.name), text: book.string }));
-        if (written) this.change(() => this.show(`Blueprint book exported to ${written.path}.`));
+        if (written) this.change(() => this.show(`${book.kind === "blueprint" ? "Kept blueprint" : "Blueprint book"} exported to ${written.path}.`));
         return Boolean(written);
       },
       removeBook: changing(() => {
@@ -796,6 +863,7 @@ export class ProjectSession {
       this.file = imported ? neverSaved(file) : file;
       this.settings = settings;
       this.bookString = book?.string;
+      this.keptKind = book?.kind ?? "book";
       this.decodedBook = undefined;
       this.bookEpoch++;
       this.epoch++;
@@ -813,7 +881,7 @@ export class ProjectSession {
       this.simulation.setSelection(this.selection);
       this.simulation.setEnvironment(createCatalogEnvironment(this.catalog, this.services.enabled));
       this.analysis.reset();
-      this.document.replace(source, this.originIn(book?.origin));
+      this.document.replace(source, this.originIn(book?.origin, book?.processors));
       // The project opens whatever game it was made with; what the data in use lacks of it is said once, and stays in the project settings.
       // So does a book that cannot be read: the project opens, and the book stays in it.
       const stored = this.storedBook();

@@ -2,7 +2,7 @@
 import type { MenuItemConstructorOptions } from "electron";
 import { menuAccelerator } from "./accelerators.ts";
 import type { ExampleProject } from "./examples.ts";
-import { APP_NAME, type MenuCommand, type RecentProject, type SimpleMenuCommandId } from "./ipc.ts";
+import { APP_NAME, type KeptItemKind, type MenuCommand, type RecentProject, type SimpleMenuCommandId } from "./ipc.ts";
 
 export interface MenuOptions {
   readonly platform: NodeJS.Platform;
@@ -10,6 +10,8 @@ export interface MenuOptions {
   readonly recentProjects: readonly RecentProject[];
   /** The example projects that ship with the app, in the order of the menu. */
   readonly examples: readonly ExampleProject[];
+  /** What the project on show keeps of the game: the submenu of the kept item is named after it. A book, or nothing, without it. */
+  readonly keptItem?: KeptItemKind | null;
   send(command: MenuCommand): void;
   clearRecentProjects(): void;
 }
@@ -17,6 +19,7 @@ export interface MenuOptions {
 export function buildMenuTemplate(options: MenuOptions): MenuItemConstructorOptions[] {
   const { platform, recentProjects, examples, send } = options;
   const isMac = platform === "darwin";
+  const keptBlueprint = options.keptItem === "blueprint";
   // The keys are in accelerators.ts, which the shortcut overview of the renderer reads as well.
   const command = (label: string, id: SimpleMenuCommandId): MenuItemConstructorOptions => ({ label, accelerator: menuAccelerator(id, isMac), click: () => send({ id }) });
   const separator: MenuItemConstructorOptions = { type: "separator" };
@@ -74,21 +77,28 @@ export function buildMenuTemplate(options: MenuOptions): MenuItemConstructorOpti
         { label: "Import Blueprint", submenu: [command("From File...", "file.importBlueprint"), command("Paste Blueprint...", "file.pasteBlueprint")] },
         {
           label: "Export Blueprint",
-          submenu: [command("As File...", "file.exportBlueprint"), command("Show Blueprint", "file.showBlueprint"), separator, command("To Blueprint Book...", "file.exportToBook")],
-        },
-        // The blueprint book the project holds: a blueprint of it becomes the circuit, a book comes in and leaves the circuit alone, the book goes out.
-        {
-          label: "Blueprint Book",
           submenu: [
-            command("Choose Blueprint...", "file.chooseFromBook"),
+            command("As File...", "file.exportBlueprint"),
+            command("Show Blueprint", "file.showBlueprint"),
+            separator,
+            command("To Blueprint Book...", "file.exportToBook"),
+            command("To Compakt Circuit...", "file.exportToProcessor"),
+          ],
+        },
+        // What the project keeps of the game: a blueprint of the book, or a compakt circuit, becomes the circuit, a book comes in and leaves the
+        // circuit alone, the kept item goes out. The same commands for a book and for a single blueprint, named after what is kept.
+        {
+          label: keptBlueprint ? "Kept Blueprint" : "Blueprint Book",
+          submenu: [
+            command(keptBlueprint ? "Choose Circuit..." : "Choose Blueprint...", "file.chooseFromBook"),
             separator,
             command("Load Book From File...", "file.loadBook"),
             command("Paste Book...", "file.pasteBook"),
             separator,
             command("Export As File...", "file.exportBook"),
-            command("Show Book String", "file.showBook"),
+            command(keptBlueprint ? "Show Blueprint String" : "Show Book String", "file.showBook"),
             separator,
-            command("Remove Book From Project...", "file.removeBook"),
+            command(keptBlueprint ? "Remove Blueprint From Project..." : "Remove Book From Project...", "file.removeBook"),
           ],
         },
         separator,

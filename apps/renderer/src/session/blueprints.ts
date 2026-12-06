@@ -1,12 +1,12 @@
 // Blueprints of the game, as the app deals in them: what a pasted text or a file holds, the project a blueprint opens as, what
 // the report of an import says, and the blueprint string of the circuit on show. The format itself is in @face/blueprints. Pure.
 import {
-  canonicalBlueprintString, EXPORT_VERSION, exportBlueprint, importBlueprint, itemOf, unpackVersion,
-  type Blueprint, type BlueprintItemKind, type BookEntry, type ExportProblemCode, type ImportReport, type NoteKind,
+  canonicalBlueprintString, CARRIED_BLUEPRINT_FIELDS, EXPORT_VERSION, exportBlueprint, importBlueprint, inspectBlueprint, isProcessorName, itemOf, itemsAlong, listCompaktCircuits, PROCESSOR_POINTS, readCompaktCircuit, unpackVersion,
+  type Blueprint, type BlueprintItemKind, type BookEntry, type CompaktEntry, type ExportProblemCode, type ImportReport, type NoteKind,
 } from "@face/blueprints";
 import { printCircuit } from "@face/language";
-import type { Circuit, SpeakerInstrument } from "@face/model";
-import type { LoadedProject, ProjectBook, ProjectData } from "../../../desktop/src/ipc.ts";
+import { entityTable, type Circuit, type SpeakerInstrument } from "@face/model";
+import type { KeptItemKind, LoadedProject, ProjectBook, ProjectData } from "../../../desktop/src/ipc.ts";
 import { EDIT_UNITS_PER_TILE } from "../canvas/board.ts";
 import { GRID } from "../canvas/geometry.ts";
 import { DEFAULT_FILE_NAME, PROJECT_NAME_LIMIT } from "./persistence.ts";
@@ -15,6 +15,8 @@ import { DEFAULT_FILE_NAME, PROJECT_NAME_LIMIT } from "./persistence.ts";
 export const IMPORTED_PROJECT_NAME = "Imported blueprint";
 /** The name of the project a blueprint book without a label opens as, when it opens without a circuit. */
 export const IMPORTED_BOOK_NAME = "Imported blueprint book";
+/** The name a compakt circuit opens under when neither its blueprint nor its processor has a label. */
+export const IMPORTED_CIRCUIT_NAME = "Imported compakt circuit";
 
 /**
  * How the edit positions of an imported circuit follow from its tiles: the scale at which the board derives a tile from an edit
@@ -31,7 +33,7 @@ const MESSAGE_LENGTH = 600;
 export const REPORT_LINES = 50;
 export const BOOK_ROWS = 1000;
 
-const clip = (text: string, length = NAME_LENGTH): string => (text.length > length ? `${text.slice(0, length)}...` : text);
+export const clip = (text: string, length = NAME_LENGTH): string => (text.length > length ? `${text.slice(0, length)}...` : text);
 const count = (amount: number, one: string, many = `${one}s`): string => `${amount} ${amount === 1 ? one : many}`;
 /** The messages of the package are sentences without their full stop. */
 export const sentence = (message: string): string => {
@@ -94,9 +96,10 @@ export function noteWord(kind: NoteKind): string {
 /**
  * The report of an import, or null when the blueprint arrived whole and the project it opens as has the modules of a new one.
  * `switchedOn` are the titles of the modules it has on beyond those, `hadOff` the words for why they were off. The icons of a
- * blueprint are not worth a report: every blueprint of the game has them and an export makes new ones.
+ * blueprint are not worth a report: every blueprint of the game has them and an export makes new ones. `more` are remarks of
+ * the caller on the blueprint as a whole, as sentences.
  */
-export function importReport(report: ImportReport, switchedOn: readonly string[] = [], hadOff = NEW_PROJECT_HAD_OFF): ImportReportView | null {
+export function importReport(report: ImportReport, switchedOn: readonly string[] = [], hadOff = NEW_PROJECT_HAD_OFF, more: readonly string[] = []): ImportReportView | null {
   const dropped = report.dropped.slice(0, REPORT_LINES).map(({ name, count: amount, reason }) => `${amount} x ${clip(name)}${reason === "invalid" ? " (without a usable entity number or position)" : ""}`);
   const unlisted = report.dropped.slice(REPORT_LINES);
   if (unlisted.length > 0) dropped.push(`${count(unlisted.reduce((sum, entry) => sum + entry.count, 0), "entity", "entities")} of ${count(unlisted.length, "more prototype")}`);
@@ -115,6 +118,7 @@ export function importReport(report: ImportReport, switchedOn: readonly string[]
     ...report.warnings.slice(0, REPORT_LINES).map(sentence),
     ...(report.settings.length > REPORT_LINES ? [`${count(report.settings.length - REPORT_LINES, "more note")} on settings ${report.settings.length - REPORT_LINES === 1 ? "is" : "are"} not listed.`] : []),
     ...(ignored.length > 0 ? [`Not kept from the blueprint itself: ${clip(ignored.map((field) => clip(field)).join(", "), MESSAGE_LENGTH)}.`] : []),
+    ...more,
   ];
   const modules = switchedOn.length > 0 ? [switchedOnLine(switchedOn, hadOff)] : [];
   if (dropped.length + wires.length + settings.length + remarks.length + modules.length === 0) return null;
@@ -123,18 +127,53 @@ export function importReport(report: ImportReport, switchedOn: readonly string[]
   return { summary: `Imported ${entities} and ${count(report.wires.imported, "wire")}.`, dropped, wires, settings, remarks, modules };
 }
 
-/** One line of the list of a blueprint book: an item of the book, in the order and the nesting of the book. */
+// Compakt circuits (the mod `compaktcircuit`): the circuit inside a processor of a blueprint, and inside a processor of that circuit.
+
+/**
+ * Whether the game data in use has the mod: the entity table then knows its processors (`unwired.ts` of the model). Without it
+ * a processor is an entity the editor does not know, and no compakt circuit is listed or opened.
+ */
+export function compaktAvailable(): boolean {
+  return Object.keys(PROCESSOR_POINTS).every((name) => entityTable().byName.has(name));
+}
+
+/** The modules a compakt circuit needs on: the mod's, as the entity table names it for the processors. None without the mod. */
+export function compaktModules(): readonly string[] {
+  return [...new Set(Object.keys(PROCESSOR_POINTS).flatMap((name) => entityTable().byName.get(name)?.modules ?? []))];
+}
+
+/** Said of a blueprint with processors while the game data lacks the mod: once, in the report of its import. */
+export const COMPAKT_NEEDS_MOD = "The blueprint holds compakt circuits, which can be opened only with the game data of a game that has the mod Compakt circuits.";
+
+/** What the game calls a kind of processor ("Compact processor"); its prototype name without the game data of the mod. */
+export function processorKind(name: string): string {
+  return entityTable().byName.get(name)?.displayName ?? name;
+}
+
+/** A processor as a line names it: its label, or what kind of processor it is when it has none. Bounded: a label is any text. */
+export function processorTitle(entry: Pick<CompaktEntry, "name" | "label">): string {
+  return clip(entry.label?.trim() ?? "") || processorKind(entry.name);
+}
+
+/** One line of the list of a blueprint book or of a kept blueprint: an item of the book, in the order and the nesting of the book, or a compakt circuit of a blueprint. */
 export interface BookRow {
-  /** What an import of this item selects. */
+  /** What an import of this item selects; for a compakt circuit the path of the blueprint it is in. `[]` for a blueprint that is the root. */
   readonly path: readonly number[];
-  /** 0 for an item of the book itself, 1 for an item of a book inside it, and so on. */
+  /**
+   * For a compakt circuit: from the blueprint at `path` inwards, the positions of the processors in the entity lists
+   * (`CompaktPath.processors`). Absent for every other row.
+   */
+  readonly processors?: readonly number[];
+  /** A compakt circuit that can be read: an export of the circuit can be written into its processor. Absent for every other row. */
+  readonly writable?: boolean;
+  /** 0 for an item of the book itself, 1 for an item of a book inside it or a compakt circuit of a blueprint, and so on. */
   readonly depth: number;
-  readonly kind: BlueprintItemKind;
+  readonly kind: BlueprintItemKind | "circuit";
   /** The label of the item, or what it is when it has none. */
   readonly label: string;
   /** "12 entities, 4 known to the editor" for a blueprint; what the item is otherwise. */
   readonly detail: string;
-  /** A blueprint with at least one entity the editor knows. */
+  /** A blueprint with at least one entity the editor knows; a compakt circuit that can be read and has an entity. */
   readonly importable: boolean;
   /** A blueprint: an export of the circuit into the book can take its place. */
   readonly replaceable: boolean;
@@ -147,7 +186,8 @@ export interface BookRow {
   readonly lost: { readonly entities: number; readonly tiles: number };
 }
 
-const ITEM_NAMES: Readonly<Record<BlueprintItemKind, string>> = {
+const ITEM_NAMES: Readonly<Record<BookRow["kind"], string>> = {
+  circuit: "Compakt circuit",
   blueprint: "Blueprint",
   book: "Blueprint book",
   "deconstruction-planner": "Deconstruction planner",
@@ -156,18 +196,65 @@ const ITEM_NAMES: Readonly<Record<BlueprintItemKind, string>> = {
 };
 
 /** The label of an item as a dialog shows it: bounded, and words for an item without one. */
-export function itemLabel(kind: BlueprintItemKind, label: string): string {
+export function itemLabel(kind: BookRow["kind"], label: string): string {
   return clip(label.trim()) || `${ITEM_NAMES[kind]} without a label`;
 }
 
-/** The first `BOOK_ROWS` items of a book as rows. */
-export function bookRows(entries: readonly BookEntry[]): BookRow[] {
-  return entries.slice(0, BOOK_ROWS).map(({ path, kind, label, entities, known, tiles }): BookRow => {
-    const detail = kind !== "blueprint" ? `${ITEM_NAMES[kind]}${kind === "book" ? "" : ", cannot be imported"}` : entities === 0 ? "No entities" : `${count(entities, "entity", "entities")}, ${known === 0 ? "none" : known} known to the editor`;
-    const blueprint = kind === "blueprint";
-    const lost = blueprint ? { entities: entities - known, tiles } : { entities: 0, tiles: 0 };
-    return { path, depth: path.length - 1, kind, label: itemLabel(kind, label), detail, importable: blueprint && known > 0, replaceable: blueprint, addable: kind === "book", lost };
+const NOTHING_LOST = { entities: 0, tiles: 0 } as const;
+
+function itemRow({ path, kind, label, entities, known, tiles }: BookEntry): BookRow {
+  const detail = kind !== "blueprint" ? `${ITEM_NAMES[kind]}${kind === "book" ? "" : ", cannot be imported"}` : entities === 0 ? "No entities" : `${count(entities, "entity", "entities")}, ${known === 0 ? "none" : known} known to the editor`;
+  const blueprint = kind === "blueprint";
+  const lost = blueprint ? { entities: entities - known, tiles } : NOTHING_LOST;
+  // A blueprint that is the root is in no book: nothing takes its place there.
+  return { path, depth: Math.max(0, path.length - 1), kind, label: itemLabel(kind, label), detail, importable: blueprint && known > 0, replaceable: blueprint && path.length > 0, addable: kind === "book", lost };
+}
+
+/**
+ * A compakt circuit as a row under its blueprint: the label of its processor (the kind of processor without one), then the kind
+ * when the label stands first, the model it names, the entities of the circuit or why it cannot be read, and where the processor
+ * stands in its blueprint, which tells two without a label apart.
+ */
+function circuitRow(entry: CompaktEntry, depth: number): BookRow {
+  const { path, name, label, model, entities, position, problem } = entry;
+  const detail = [
+    label?.trim() ? processorKind(name) : ITEM_NAMES.circuit,
+    ...(model !== undefined ? [`model "${clip(model)}"`] : []),
+    problem ? `cannot be opened: ${sentence(problem.message).slice(0, -1)}` : entities === 0 ? "no entities" : count(entities, "entity", "entities"),
+    ...(position && !problem ? [`at (${position.x}, ${position.y})`] : []),
+  ].join(", ");
+  return { path: path.item, processors: path.processors, writable: !problem, depth: depth + path.processors.length, kind: "circuit", label: processorTitle(entry), detail, importable: !problem && entities > 0, replaceable: false, addable: false, lost: NOTHING_LOST };
+}
+
+/**
+ * The items of a book as rows, each blueprint followed by its compakt circuits (`circuits`, as `listCompaktCircuits` gives them:
+ * in the order of the entities, a nested one after its processor). All of them: a list shows the first `BOOK_ROWS`.
+ */
+export function keptRows(entries: readonly BookEntry[], circuits: readonly CompaktEntry[] = []): BookRow[] {
+  if (circuits.length === 0) return entries.map(itemRow);
+  const byItem = new Map<string, CompaktEntry[]>();
+  for (const circuit of circuits) {
+    const key = circuit.path.item.join(".");
+    byItem.set(key, [...(byItem.get(key) ?? []), circuit]);
+  }
+  return entries.flatMap((entry) => {
+    const row = itemRow(entry);
+    return [row, ...(entry.kind === "blueprint" ? (byItem.get(entry.path.join(".")) ?? []).map((circuit) => circuitRow(circuit, row.depth)) : [])];
   });
+}
+
+/** The first `BOOK_ROWS` items of a book as rows. */
+export function bookRows(entries: readonly BookEntry[], circuits: readonly CompaktEntry[] = []): BookRow[] {
+  return keptRows(entries, circuits).slice(0, BOOK_ROWS);
+}
+
+/** A blueprint that is the root of a string as the one entry of a list: what a book has for each of its blueprints, with the path `[]`. */
+export function rootEntry(data: unknown): BookEntry | undefined {
+  const inspection = inspectBlueprint(data);
+  if (inspection.kind !== "blueprint") return undefined;
+  const { label, entities, known } = inspection;
+  const tiles = itemOf(data).body.tiles;
+  return { path: [], kind: "blueprint", label, entities, known, tiles: Array.isArray(tiles) ? tiles.length : 0 };
 }
 
 /** That a book has more items than the rows that are listed. */
@@ -186,7 +273,10 @@ export interface ImportedBlueprint {
   /** The modules of the project it opens as; those of the empty project when absent. */
   readonly modules?: readonly string[];
   readonly report: ImportReportView | null;
-  /** For a blueprint of a book: the book, which the project it opens as holds, with this blueprint as the origin of its circuit. */
+  /**
+   * For a blueprint of a book: the book, which the project it opens as holds, with this blueprint as the origin of its circuit.
+   * For a blueprint that holds compakt circuits, and for one of those circuits: the blueprint or book, with the circuit as the origin.
+   */
   readonly book?: ProjectBook;
 }
 
@@ -203,9 +293,10 @@ export type BlueprintReading =
   /**
    * A blueprint book: `rows` are its items, of which the user chooses one; `unlisted` counts the items beyond `BOOK_ROWS`. `rows`
    * is empty for a book without items. `book` is the whole book, whichever book inside it was selected: it opens as a project
-   * without a circuit (`openBook`), which is all there is to open when no row is `importable`.
+   * without a circuit (`openBook`), which is all there is to open when no row is `importable`. `item` says what the text holds:
+   * a book, or a single blueprint with compakt circuits, whose rows are the blueprint itself (path `[]`) and its circuits.
    */
-  | { readonly kind: "book"; readonly message: string; readonly rows: readonly BookRow[]; readonly unlisted: number; readonly book: ImportedBook }
+  | { readonly kind: "book"; readonly item: KeptItemKind; readonly message: string; readonly rows: readonly BookRow[]; readonly unlisted: number; readonly book: ImportedBook }
   | { readonly kind: "error"; readonly message: string };
 
 /** A project name from the label of a blueprint, which is any text: one line, of bounded length, never empty (`fallback` for a label that leaves nothing). */
@@ -223,29 +314,67 @@ export function originOf(path: readonly number[] | undefined): readonly number[]
   return path && path.length > 0 && path.every((position) => position <= ORIGIN_POSITION_LIMIT) ? [...path] : undefined;
 }
 
+/** The processors of an origin that the project file takes (`LIMITS.compaktOriginDepth`, `LIMITS.compaktOriginIndex` of the main process), or undefined for none. */
+export const ORIGIN_PROCESSOR_DEPTH = 16;
+export const ORIGIN_PROCESSOR_LIMIT = 16_777_215;
+export function originProcessors(processors: readonly number[] | undefined): readonly number[] | undefined {
+  const taken = processors && processors.length > 0 && processors.length <= ORIGIN_PROCESSOR_DEPTH && processors.every((position) => Number.isInteger(position) && position >= 0 && position <= ORIGIN_PROCESSOR_LIMIT);
+  return taken ? [...processors] : undefined;
+}
+
 export type BlueprintDataReading =
   | { readonly kind: "blueprint"; readonly blueprint: ImportedBlueprint }
   /** The item is a book: its items, the books inside it followed by theirs. */
   | { readonly kind: "items"; readonly message: string; readonly entries: readonly BookEntry[] }
   | { readonly kind: "error"; readonly message: string };
 
+/** Which modules the source of an imported circuit needs; `also` are modules it needs on whatever the source uses. */
+export type ModulesOf = (source: string, also?: readonly string[]) => ImportModules;
+
+/** Whether the blueprint at `select` of decoded data has a processor of the mod among its entities. Looks at names only. */
+function holdsProcessor(data: unknown, select: readonly number[] | undefined): boolean {
+  const item = itemsAlong(data, select ?? [])?.at(-1);
+  const entities = item?.kind === "blueprint" ? item.body.entities : undefined;
+  return Array.isArray(entities) && entities.some((entity: unknown) => typeof entity === "object" && entity !== null && isProcessorName((entity as { name?: unknown }).name));
+}
+
 /**
  * What the decoded data of a blueprint string holds at `select` (the root without it): `readBlueprint` after the decoding, and
- * what a blueprint of a book that a project holds is read with. `hadOff` is how the report puts why modules were off.
+ * what a blueprint of a book that a project holds is read with. `hadOff` is how the report puts why modules were off. With
+ * `processors` it is the compakt circuit inside those processors of the blueprint at `select` (`CompaktPath`), which needs the
+ * game data of the mod and has the mod switched on.
  */
-export function readBlueprintData(data: unknown, instruments: readonly SpeakerInstrument[], select?: readonly number[], modulesOf?: (source: string) => ImportModules, hadOff?: string): BlueprintDataReading {
+export function readBlueprintData(data: unknown, instruments: readonly SpeakerInstrument[], select?: readonly number[], modulesOf?: ModulesOf, hadOff?: string, processors?: readonly number[]): BlueprintDataReading {
+  const inside = processors !== undefined && processors.length > 0;
+  let label: string | undefined;
+  if (inside) {
+    if (!compaktAvailable()) return { kind: "error", message: COMPAKT_NEEDS_MOD };
+    const inner = readCompaktCircuit(data, { item: select ?? [], processors });
+    if (!inner.ok) return { kind: "error", message: sentence(inner.message) };
+    const tags = inner.processor.tags as { label?: unknown } | undefined;
+    label = typeof tags?.label === "string" ? tags.label : undefined;
+    data = inner.data;
+    select = undefined;
+  }
   const result = importBlueprint(data, { instruments, ...IMPORT_SCALE, select });
   if (!result.ok) return result.code === "book" ? { kind: "items", message: sentence(result.message), entries: result.book ?? [] } : { kind: "error", message: sentence(result.message) };
   const { circuit, report } = result;
   const total = report.entities + report.dropped.reduce((sum, entry) => sum + entry.count, 0);
+  // Said only where nothing else can be done about it: with the mod's game data the circuits are on offer instead.
+  const needsMod = !inside && !compaktAvailable() && holdsProcessor(data, select);
   if (circuit.entities.length === 0) {
     const names = report.dropped.slice(0, 5).map((entry) => clip(entry.name)).join(", ");
-    const message = total === 0 ? "This blueprint has no entities." : `The editor knows none of the ${count(total, "entity", "entities")} of this blueprint (${names}${report.dropped.length > 5 ? ", ..." : ""}), so there is nothing to import.`;
-    return { kind: "error", message };
+    const what = inside ? "compakt circuit" : "blueprint";
+    const message = total === 0 ? `This ${what} has no entities.` : `The editor knows none of the ${count(total, "entity", "entities")} of this ${what} (${names}${report.dropped.length > 5 ? ", ..." : ""}), so there is nothing to import.`;
+    return { kind: "error", message: needsMod ? `${message} ${COMPAKT_NEEDS_MOD}` : message };
   }
   const source = printCircuit(circuit);
-  const needed = modulesOf?.(source);
-  const blueprint: ImportedBlueprint = { name: importedProjectName(circuit.name), source, entities: circuit.entities.length, total, ...(needed && { modules: needed.modules }), report: importReport(report, needed?.switchedOn, hadOff) };
+  const needed = modulesOf?.(source, inside ? compaktModules() : undefined);
+  const name = inside ? importedProjectName(circuit.name, importedProjectName(label ?? "", IMPORTED_CIRCUIT_NAME)) : importedProjectName(circuit.name);
+  // What a processor keeps of its circuit when the circuit is written back (`keep` of `replaceCompaktCircuit`) is not lost.
+  const carried: readonly string[] = CARRIED_BLUEPRINT_FIELDS;
+  const said = inside ? { ...report, ignored: report.ignored.filter((field) => !carried.includes(field)) } : report;
+  const blueprint: ImportedBlueprint = { name, source, entities: circuit.entities.length, total, ...(needed && { modules: needed.modules }), report: importReport(said, needed?.switchedOn, hadOff, needsMod ? [COMPAKT_NEEDS_MOD] : []) };
   return { kind: "blueprint", blueprint };
 }
 
@@ -255,21 +384,36 @@ export function readBlueprintData(data: unknown, instruments: readonly SpeakerIn
  * knows is an error: there is nothing to open. `modulesOf` says which modules the source of the circuit needs (the session knows
  * the catalog); without it the project gets those of the empty project. A blueprint of a book comes with the book, as the string
  * a project keeps (`canonicalBlueprintString`), and so does the list of a book.
+ *
+ * With the game data of the mod, a blueprint that holds compakt circuits is a list as well when nothing is selected: the
+ * blueprint itself (the path `[]`) and its circuits. Whichever is opened, the project keeps the blueprint. `processors` names a
+ * compakt circuit of the blueprint at `select`, in a book or not.
  */
-export function readBlueprint(text: string, instruments: readonly SpeakerInstrument[], select?: readonly number[], modulesOf?: (source: string) => ImportModules): BlueprintReading {
+export function readBlueprint(text: string, instruments: readonly SpeakerInstrument[], select?: readonly number[], modulesOf?: ModulesOf, processors?: readonly number[]): BlueprintReading {
   const canonical = canonicalBlueprintString(text);
   if (!canonical.ok) return { kind: "error", message: sentence(canonical.message) };
   const root = itemOf(canonical.data);
-  const reading = readBlueprintData(canonical.data, instruments, select, modulesOf);
-  // Only a book has items, and only in a book does a path lead to a blueprint.
-  if (root.kind !== "book") return reading.kind === "items" ? { kind: "error", message: reading.message } : reading;
+  const circuits = compaktAvailable() && root.kind !== "unknown" ? listCompaktCircuits(canonical.data) : [];
+  const rootLabel = typeof root.body.label === "string" ? root.body.label : "";
+  if (root.kind === "blueprint" && circuits.length > 0 && select === undefined) {
+    const rows = keptRows([rootEntry(canonical.data)!], circuits);
+    const message = `This blueprint holds ${count(circuits.length, "compakt circuit")}. Choose the blueprint itself or the circuit inside one of its processors.`;
+    return { kind: "book", item: "blueprint", message, rows: rows.slice(0, BOOK_ROWS), unlisted: Math.max(0, rows.length - BOOK_ROWS), book: { name: importedProjectName(rootLabel), book: { string: canonical.string, kind: "blueprint" } } };
+  }
+  const reading = readBlueprintData(canonical.data, instruments, select, modulesOf, undefined, processors);
+  const inside = originProcessors(processors);
+  // Only a book has items, and only in a book does a path lead to a blueprint. A single blueprint is kept for its compakt circuits alone.
+  if (root.kind !== "book") {
+    if (reading.kind === "items") return { kind: "error", message: reading.message };
+    return reading.kind === "blueprint" && circuits.length > 0 ? { kind: "blueprint", blueprint: { ...reading.blueprint, book: { string: canonical.string, kind: "blueprint", ...(inside && { processors: inside }) } } } : reading;
+  }
   const book: ProjectBook = { string: canonical.string };
   if (reading.kind === "items") {
-    const name = importedProjectName(typeof root.body.label === "string" ? root.body.label : "", IMPORTED_BOOK_NAME);
-    return { kind: "book", message: reading.message, rows: bookRows(reading.entries), unlisted: Math.max(0, reading.entries.length - BOOK_ROWS), book: { name, book } };
+    const rows = keptRows(reading.entries, circuits);
+    return { kind: "book", item: "book", message: reading.message, rows: rows.slice(0, BOOK_ROWS), unlisted: Math.max(0, rows.length - BOOK_ROWS), book: { name: importedProjectName(rootLabel, IMPORTED_BOOK_NAME), book } };
   }
   const origin = originOf(select);
-  return reading.kind === "blueprint" ? { kind: "blueprint", blueprint: { ...reading.blueprint, book: { ...book, ...(origin && { origin }) } } } : reading;
+  return reading.kind === "blueprint" ? { kind: "blueprint", blueprint: { ...reading.blueprint, book: { ...book, ...(origin && { origin }), ...(origin && inside && { processors: inside }) } } } : reading;
 }
 
 /**

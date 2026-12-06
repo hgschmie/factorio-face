@@ -10,10 +10,15 @@ import type { EditorBinding } from "../workbench/controller.ts";
 /** Marks a transaction produced by a graphical command; the value says whether it continues the previous command's undo step. */
 const commandEdit = Annotation.define<"new" | "join">();
 
-/** Where the circuit of the text came from: an item of a blueprint book, by its path. `book` says which book, as the owner of the document counts them. */
+/**
+ * Where the circuit of the text came from: an item of a blueprint book, by its path, and from there a compakt circuit, by the
+ * processors that lead to it (`CompaktPath` of @face/blueprints). The path is `[]` for a blueprint that is kept without a book.
+ * `book` says which book or kept blueprint, as the owner of the document counts them.
+ */
 export interface TextOrigin {
   readonly book: number;
   readonly path: readonly number[];
+  readonly processors?: readonly number[];
 }
 
 const originEffect = StateEffect.define<TextOrigin | undefined>();

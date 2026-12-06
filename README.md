@@ -77,6 +77,7 @@ Inside the app, the application settings have a "Game data" section that reads s
 - File > Import Blueprint opens a blueprint string of the game (pasted or from a text file) as a new project. This is a circuit editor: entities that no circuit wire connects to are dropped, and a report says which.
 - File > Export Blueprint writes the circuit as a blueprint string, to a file or into a dialog to copy from.
 - A blueprint book that is imported stays in the project. File > Blueprint Book chooses another of its blueprints as the circuit and exports the book again; File > Export Blueprint > To Blueprint Book writes the circuit into it, as a new blueprint or over an existing one.
+- Compakt circuits (the mod "Compakt circuits"): with game data read from a game that has the mod, a blueprint or book with a processor lists the circuit inside each processor, nested ones too. One of them opens as the circuit, and File > Export Blueprint > To Compakt Circuit writes it back into its processor; the project keeps the blueprint or book around it (File > Kept Blueprint for a single blueprint).
 
 ## Layout
 

@@ -138,6 +138,7 @@ describe("a blueprint book", () => {
     const reading = read(BOOK);
     expect(reading).toEqual({
       kind: "book",
+      item: "book",
       unlisted: 0,
       message: "This is a blueprint book 'Circuits' with 4 blueprints; choose one of them.",
       rows: [
@@ -170,7 +171,7 @@ describe("a blueprint book", () => {
 
   it("is a book also without items or without anything to import: it opens as a project without a circuit", () => {
     const empty = { blueprint_book: { item: "blueprint-book", label: "Nothing" } };
-    expect(read(empty)).toEqual({ kind: "book", message: "The blueprint book 'Nothing' has no blueprints.", rows: [], unlisted: 0, book: { name: "Nothing", book: { string: encodeBlueprintString(empty) } } });
+    expect(read(empty)).toEqual({ kind: "book", item: "book", message: "The blueprint book 'Nothing' has no blueprints.", rows: [], unlisted: 0, book: { name: "Nothing", book: { string: encodeBlueprintString(empty) } } });
     const planners = { blueprint_book: { item: "blueprint-book", label: " \n ", blueprints: [{ index: 0, upgrade_planner: { item: "upgrade-planner" } }] } };
     expect(read(planners)).toMatchObject({ kind: "book", rows: [{ importable: false }], book: { name: "Imported blueprint book" } });
     // The string that is kept is the text without its blanks, and for the plain JSON its encoding.

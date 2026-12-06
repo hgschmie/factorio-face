@@ -94,7 +94,7 @@
 }
 
 .book-list label.unavailable .book-label,
-.book-list li:not([data-kind="blueprint"], [data-kind="book"]) .book-label {
+.book-list li:not([data-kind="blueprint"], [data-kind="book"], [data-kind="circuit"]) .book-label {
   color: var(--text-dim);
 }
 

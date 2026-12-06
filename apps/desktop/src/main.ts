@@ -14,7 +14,7 @@ import { GAME_DATA_RUNS_DIRECTORY, GameDataService, usableGameData } from "./gam
 import { confirmGameRead, registerGameDataIpc } from "./gameDataIpc.ts";
 import { GameIcons } from "./gameIcons/gameIcons.ts";
 import { GameSettings } from "./gameSettings.ts";
-import { APP_ID, APP_NAME, CHANNELS, type MenuCommand } from "./ipc.ts";
+import { APP_ID, APP_NAME, CHANNELS, type KeptItemKind, type MenuCommand } from "./ipc.ts";
 import { createIpcHandle } from "./ipcHandle.ts";
 import { buildMenuTemplate } from "./menu.ts";
 import { profilePathsFromEnv, projectsDirectoryFromEnv, resolveAssetRoot, resolveExamplesDirectory } from "./paths.ts";
@@ -181,9 +181,12 @@ async function start(): Promise<void> {
     if (!window.isDestroyed()) window.webContents.send(CHANNELS.menuCommand, command);
   };
 
+  // What the project on show keeps of the game, as the renderer reports it: the File menu names its commands after it.
+  let keptItem: KeptItemKind | null = null;
   const installMenu = async (): Promise<void> => {
     const template = buildMenuTemplate({
       platform: process.platform,
+      keptItem,
       developerTools: !app.isPackaged,
       recentProjects: await recentProjects.list(),
       examples: await examples.list(),
@@ -193,6 +196,14 @@ async function start(): Promise<void> {
     Menu.setApplicationMenu(Menu.buildFromTemplate(template));
   };
   await installMenu();
+  ipcMain.on(CHANNELS.setKeptItem, (event, value: unknown) => {
+    const kind = value === "book" || value === "blueprint" ? value : null;
+    if (event.sender !== window.webContents || kind === keptItem) return;
+    // The menu reads the same for a book and for nothing: it is built again only when a kept blueprint comes or goes.
+    const renamed = (kind === "blueprint") !== (keptItem === "blueprint");
+    keptItem = kind;
+    if (renamed) void installMenu();
+  });
 
   const handle = createIpcHandle(window);
   const projectsDirectory = projectsDirectoryFromEnv(process.env);

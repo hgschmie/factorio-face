@@ -1270,6 +1270,46 @@ book are untrusted text, bounded by the session and rendered as text.
   `apps/desktop/test/menu.test.ts` (the submenus) and `tests/e2e/blueprintBook.spec.ts` (every dialog against the book of
   fixture F-30 and a book made for the test).
 
+#### Compakt circuits and the kept blueprint
+
+The circuit inside a processor of the mod "Compakt circuits" (docs/factorio-audit.md 16) is a blueprint string in the tags of
+the processor. It is opened and written back with the machinery of the book, one level deeper; nothing of the book is built
+a second time.
+
+- **The kept item.** `ProjectBook` has two more fields: `kind: "blueprint"` for a single blueprint that is kept in place of a
+  book (only an import makes one, and only for a blueprint with a processor), and `processors`, which continues the origin
+  into processors (`CompaktPath` of `@face/blueprints`: `origin` is its `item`). Format version 3 (ADR 0001, item 6).
+  `TextOrigin` in `document.ts` has `processors` too, so the origin follows undo and redo as before. What the kept item is
+  follows from the record (`ProjectSession.keptKind`), never from the string: a string that holds the other thing cannot be read.
+- **Only with the game data of the mod** (`compaktAvailable` in `session/blueprints.ts`: the entity table has the processors,
+  which `unwired.ts` of the model adds for a table with an entity of the module `compaktcircuit`). Then `readBlueprint` lists a
+  single blueprint with processors as itself (path `[]`) and its circuits, `keptRows` puts the circuits of each blueprint under
+  it (`BookRow.processors`, `kind: "circuit"`, `writable`), and opening a circuit switches the mod on. Without it a blueprint
+  with a processor reads as before, nothing is kept, and the report says once that it holds compakt circuits (`COMPAKT_NEEDS_MOD`).
+- **Commands.** `readBlueprint(text, select, processors)`, `chooseFromBook(path, processors)`, `previewProcessorExport(target)`
+  and `exportToProcessor(target)`; `exportBook`, `saveBookFile` and `removeBook` work on a kept blueprint as on a book, and
+  `attachBook` puts a book in its place. `session/compakt.ts` has what goes into a processor: `withLampTags` (every
+  `small-lamp` gets `ext_name` and `ext_position` from `compaktLampTags`, without which a lamp with settings stops the game) and
+  `findingTexts` (the findings of `checkCompaktCircuit` as sentences; none stops a write, by the user's decision).
+- **Dialogs** (`blueprint/BlueprintBook.tsx`, sentences in `bookText.ts`). File > Export Blueprint > To Compakt Circuit...
+  (`file.exportToProcessor`) opens `ExportToProcessor` (dialog "Export to compakt circuit"): the rows with the processors as
+  the choice, the one the circuit came from first, what the mod makes of the circuit, and "Write to Processor", or "Overwrite
+  Circuit" for a processor the circuit did not come from. `ProcessorExported` names the processor and the way to a nested one.
+  Without a processor to write into, and for To Blueprint Book with a kept blueprint, `BlueprintNotice` says why.
+- **The menu** names the submenu of the kept item after it: "Blueprint Book" as before, and "Kept Blueprint" with Choose
+  Circuit..., Show Blueprint String and Remove Blueprint From Project... while the project keeps a single blueprint. The
+  window reports what it keeps (`FaceApi.setKeptItem`), and the main process builds the menu again when that name changes.
+- **The status line** (`bookLine`): `Book: Mods` and `Blueprint: Outer > Processor 'Adder'`; for a kept blueprint
+  `Blueprint: Outer` and `Processor 'Adder'`; of processors inside processors the innermost after "...", the whole way in the tooltip.
+- **The inspector** (`entities/compaktTags.ts`, `CompaktTags` in `EntitySettingsForm.tsx`) lists what the tags of an entity of
+  the mod say, to read only. The strings `blueprint` and `circuits` of a processor are never shown: "inner circuit, 9 entities".
+- **Not done here.** Editing a connection point, a display or an input; a processor without entities cannot be opened (there is
+  nothing to import); on the canvas the connection points of a processor stand on the processor, one on top of the other in
+  the edit view; listing the circuits decodes every inner string of the kept item when it is read and after every write.
+- **Tests.** `test/session/compaktCircuit.test.ts` (fixture F-31 through the session, with and without the game data of the
+  mod), `test/compaktText.test.ts` (rows, sentences, status line, inspector rows), `apps/desktop/test` (format version 3,
+  validation, menu) and `tests/e2e/compaktCircuit.spec.ts` (written, not run).
+
 ## Application settings
 
 `settings/AppSettings.tsx` is the dialog for the settings of the application on this machine (menu command `app.settings`:

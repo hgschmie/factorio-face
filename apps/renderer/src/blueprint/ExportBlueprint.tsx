@@ -28,10 +28,15 @@ const STRING_TEXTS = {
     closeLabel: "Close blueprint book string",
     note: "In the game: Import string in the shortcut bar, paste, Import. This is the whole book of the project; a book that nothing was written into is the string it came in as.",
   },
+  kept: {
+    title: "Kept blueprint string",
+    closeLabel: "Close kept blueprint string",
+    note: "In the game: Import string in the shortcut bar, paste, Import. This is the blueprint the project keeps, with the circuits that were written into its processors; one that nothing was written into is the string it came in as.",
+  },
 } as const;
 
 export interface BlueprintStringProps {
-  /** `book`: the string is the blueprint book of the project, which has no version of the editor and no warnings. */
+  /** `book`, `kept`: the string is the blueprint book of the project or the blueprint it keeps, which has no version of the editor and no warnings. */
   readonly kind?: keyof typeof STRING_TEXTS;
   readonly exported: { readonly string: string; readonly gameVersion?: string; readonly warnings?: readonly string[] };
   close(): void;

@@ -79,11 +79,11 @@ export function sameSettings(a: ProjectSettings, b: ProjectSettings): boolean {
   return a.name === b.name && a.wireReach === b.wireReach && sameModules(a.modules, b.modules);
 }
 
-/** The same book, or none on both sides: the same string and the same origin. */
+/** The same book or kept blueprint, or none on both sides: the same string and the same origin. What it is follows from the string. */
 export function sameBook(a: ProjectBook | undefined, b: ProjectBook | undefined): boolean {
   if (!a || !b) return a === b;
-  const [left, right] = [a.origin ?? [], b.origin ?? []];
-  return a.string === b.string && left.length === right.length && left.every((position, index) => position === right[index]);
+  const same = (left: readonly number[] = [], right: readonly number[] = []): boolean => left.length === right.length && left.every((position, index) => position === right[index]);
+  return a.string === b.string && same(a.origin, b.origin) && same(a.processors, b.processors);
 }
 
 /** `book` is the blueprint book the project holds now; a project without one passes none. */
@@ -95,8 +95,8 @@ export function isDirty(file: ProjectFile, source: string, settings: ProjectSett
  * What goes to disk: the loaded manifest with the current settings, the edited source and the untouched other files. The wire
  * reach is written only when it is not the default, so a project that never changed it has no such field. `gameMods` is the
  * record of the game the data in use was read from, when it was read from a game with mods (`modsRecord`): it replaces the
- * project's record. Without it the project keeps the record it was loaded with. `book` is the blueprint book the project
- * holds, with the item its circuit came from; without one the data has no `book` at all.
+ * project's record. Without it the project keeps the record it was loaded with. `book` is the blueprint book or the blueprint
+ * the project keeps, with the item and the compakt circuit its circuit came from; without one the data has no `book` at all.
  */
 export function toProjectData(file: ProjectFile, source: string, settings: ProjectSettings, gameMods?: ProjectMods, book?: ProjectBook): ProjectData {
   const circuits = file.manifest.circuits.length > 0 ? file.manifest.circuits : [file.fileName];
@@ -111,7 +111,9 @@ export function toProjectData(file: ProjectFile, source: string, settings: Proje
   };
   const sources = new Map<string, string>([...file.otherFiles.map((other) => [other.name, other.source] as const), [file.fileName, source]]);
   const files = circuits.map((name) => ({ name, source: sources.get(name) ?? "" }));
-  return book ? { manifest, files, book: { string: book.string, ...(book.origin?.length ? { origin: book.origin } : {}) } } : { manifest, files };
+  if (!book) return { manifest, files };
+  const kept: ProjectBook = { string: book.string, ...(book.kind ? { kind: book.kind } : {}), ...(book.origin?.length ? { origin: book.origin } : {}), ...(book.processors?.length ? { processors: book.processors } : {}) };
+  return { manifest, files, book: kept };
 }
 
 export function savedProjectFile(file: ProjectFile, path: string, data: ProjectData, source: string, settings: ProjectSettings): ProjectFile {

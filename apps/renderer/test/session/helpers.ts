@@ -194,6 +194,7 @@ export function fakeDesktop(): FakeDesktop {
       },
       onGameDataRunChanged: () => () => undefined,
       setDirty: (dirty) => void desktop.dirtyReports.push(dirty),
+      setKeptItem: () => undefined,
       onMenuCommand: () => () => undefined,
       onSaveBeforeClose: () => () => undefined,
     },

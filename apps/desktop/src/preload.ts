@@ -40,6 +40,7 @@ const api: FaceApi = {
     return () => ipcRenderer.removeListener(CHANNELS.gameDataRunChanged, handler);
   },
   setDirty: (dirty) => ipcRenderer.send(CHANNELS.setDirty, dirty === true),
+  setKeptItem: (kind) => ipcRenderer.send(CHANNELS.setKeptItem, kind === "book" || kind === "blueprint" ? kind : null),
   onMenuCommand: (listener) => {
     const handler = (_event: IpcRendererEvent, command: MenuCommand): void => listener(command);
     ipcRenderer.on(CHANNELS.menuCommand, handler);

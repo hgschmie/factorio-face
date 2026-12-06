@@ -1,21 +1,23 @@
 // Bringing a blueprint of the game in. The game has no blueprint files: it shows a text box to copy a blueprint string from, so the
 // dialog here has a text box to paste one into. The same dialog shows what is in the way of a file the user chose, and the
 // blueprints of a blueprint book to choose from: the project the chosen one opens as keeps the book, and a book without a
-// blueprint the editor can import opens as a project without a circuit. After an import that left something out, or that
-// switched on mods of the game, a second dialog reports it.
+// blueprint the editor can import opens as a project without a circuit. With the game data of the mod Compakt circuits the
+// list has the compakt circuits of each blueprint under it, and a single blueprint that holds some is a list of itself and
+// them: the project then keeps the blueprint. After an import that left something out, or that switched on mods of the
+// game, a second dialog reports it.
 // Presentational: reading the text and opening the project are the session's.
 import { useDeferredValue, useMemo, useState } from "react";
 import type { BlueprintFileText } from "../../../desktop/src/ipc.ts";
 import { Modal } from "../dialog/Modal.tsx";
 import { noteWord, unlistedNote, type BlueprintReading, type ImportedBlueprint, type ImportedBook, type ImportReportView } from "../session/blueprints.ts";
-import { pathKey } from "./bookText.ts";
+import { rowKey } from "./bookText.ts";
 import { BookTree, importChoice } from "./BookTree.tsx";
 
 export interface ImportBlueprintProps {
   /** A file the user chose: its text is read in place of a pasted one, and there is no text box. */
   readonly file?: BlueprintFileText;
-  /** What a text holds; `select` names a blueprint of a book. */
-  read(text: string, select?: readonly number[]): BlueprintReading;
+  /** What a text holds; `select` names a blueprint of a book, and `processors` a compakt circuit of that blueprint. */
+  read(text: string, select?: readonly number[], processors?: readonly number[]): BlueprintReading;
   /** Opens the blueprint as a new project. Resolves false when it was not opened; the dialog then stays. */
   open(blueprint: ImportedBlueprint): Promise<boolean>;
   /** Opens a blueprint book as a new project without a circuit. Resolves like `open`. */
@@ -38,18 +40,24 @@ export function ImportBlueprint({ file, read, open, openBook, close }: ImportBlu
   const shown = useDeferredValue(text);
   const reading = useMemo(() => (file || shown.trim() !== "" ? read(shown) : undefined), [file, shown, read]);
   const rows = reading?.kind === "book" ? reading.rows : [];
-  const entry = rows.find((row) => row.importable && pathKey(row.path) === chosen) ?? rows.find((row) => row.importable);
+  const entry = rows.find((row) => row.importable && rowKey(row) === chosen) ?? rows.find((row) => row.importable);
   // A book of which nothing can be imported still opens: as a project that holds the book and has no circuit.
   const bookOnly = reading?.kind === "book" && entry === undefined;
   const ready = !busy && shown === text && (reading?.kind === "blueprint" || reading?.kind === "book");
-  const keepsBook = reading?.kind === "book" ? "The project keeps the book: File > Blueprint Book has its other blueprints and exports it again. " : "";
+  const single = reading?.kind === "book" && reading.item === "blueprint";
+  const circuits = rows.some((row) => row.kind === "circuit");
+  const keepsBook = single
+    ? "The project keeps the blueprint: File > Kept Blueprint has its compakt circuits and exports it again. "
+    : reading?.kind === "book"
+      ? `The project keeps the book: File > Blueprint Book has its other blueprints${circuits ? " and their compakt circuits" : ""} and exports it again. `
+      : "";
 
   const run = async (): Promise<void> => {
     if (!ready || !reading) return;
     let opening: Promise<boolean>;
     if (reading.kind === "book" && !entry) opening = openBook(reading.book);
     else {
-      const picked = reading.kind === "blueprint" ? reading : read(text, entry?.path);
+      const picked = reading.kind === "blueprint" ? reading : read(text, entry?.path, entry?.processors);
       if (picked.kind !== "blueprint") return setFailure(picked.kind === "error" ? picked.message : "This item of the book is a book itself.");
       opening = open(picked.blueprint);
     }
@@ -98,9 +106,9 @@ export function ImportBlueprint({ file, read, open, openBook, close }: ImportBlu
           </p>
           {rows.length > 0 && (
             <BookTree
-              label="Blueprints of the book"
+              label={single ? "The blueprint and its compakt circuits" : "Blueprints of the book"}
               rows={rows}
-              chosen={entry && pathKey(entry.path)}
+              chosen={entry && rowKey(entry)}
               choice={importChoice}
               onChoose={(key) => {
                 setChosen(key);
@@ -125,7 +133,7 @@ export function ImportBlueprint({ file, read, open, openBook, close }: ImportBlu
       <p className="muted-note" data-message="note">
         {bookOnly
           ? "The book opens as a new project that holds it and has no circuit."
-          : `The blueprint opens as a new project on the blueprint board. ${keepsBook}This is a circuit editor: entities it does not know are dropped.`}
+          : `The ${entry?.kind === "circuit" ? "circuit" : "blueprint"} opens as a new project on the blueprint board. ${keepsBook}This is a circuit editor: entities it does not know are dropped.`}
       </p>
       <div className="dialog-actions">
         <button type="button" className="settings-button primary-button" data-autofocus={file ? true : undefined} disabled={!ready} onClick={() => void run()}>

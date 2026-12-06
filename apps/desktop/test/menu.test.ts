@@ -91,7 +91,7 @@ describe("application menu", () => {
     for (const item of flatten(template)) if (item.click) click(item);
     expect(sent.map((command) => command.id)).toEqual([
       "app.settings",
-      "file.new", "file.open", "file.save", "file.saveAs", "file.importBlueprint", "file.pasteBlueprint", "file.exportBlueprint", "file.showBlueprint", "file.exportToBook",
+      "file.new", "file.open", "file.save", "file.saveAs", "file.importBlueprint", "file.pasteBlueprint", "file.exportBlueprint", "file.showBlueprint", "file.exportToBook", "file.exportToProcessor",
       "file.chooseFromBook", "file.loadBook", "file.pasteBook", "file.exportBook", "file.showBook", "file.removeBook",
       "edit.undo", "edit.redo", "edit.delete", "edit.selectAll",
       "view.circuit", "view.source", "view.split", "view.zoomIn", "view.zoomOut", "view.zoomReset", "view.fit",
@@ -126,20 +126,35 @@ describe("application menu", () => {
     }
   });
 
+  it("names the submenu of the kept item after what the project keeps: a book unless it is a single blueprint", () => {
+    const book = ["Choose Blueprint...", "-", "Load Book From File...", "Paste Book...", "-", "Export As File...", "Show Book String", "-", "Remove Book From Project..."];
+    for (const keptItem of [undefined, null, "book"] as const) expect(names(menu(menu(build({ keptItem }).template, "File"), "Blueprint Book"))).toEqual(book);
+    const { template, sent } = build({ keptItem: "blueprint" });
+    const file = menu(template, "File");
+    expect(names(file)).toContain("Kept Blueprint");
+    expect(names(file)).not.toContain("Blueprint Book");
+    const kept = menu(file, "Kept Blueprint");
+    expect(names(kept)).toEqual(["Choose Circuit...", "-", "Load Book From File...", "Paste Book...", "-", "Export As File...", "Show Blueprint String", "-", "Remove Blueprint From Project..."]);
+    // The same commands, whatever they are called.
+    for (const item of kept) if (item.click) click(item);
+    expect(sent.map((command) => command.id)).toEqual(["file.chooseFromBook", "file.loadBook", "file.pasteBook", "file.exportBook", "file.showBook", "file.removeBook"]);
+    expect(names(menu(file, "Export Blueprint"))).toEqual(["As File...", "Show Blueprint", "-", "To Blueprint Book...", "To Compakt Circuit..."]);
+  });
+
   it("has the blueprint commands in three submenus of the File menu, those of the circuit with their keys, and nowhere else", () => {
     for (const platform of ["darwin", "linux", "win32"] as const) {
       const { template, sent } = build({ platform });
       const file = menu(template, "File");
       expect(names(menu(file, "Import Blueprint"))).toEqual(["From File...", "Paste Blueprint..."]);
-      expect(names(menu(file, "Export Blueprint"))).toEqual(["As File...", "Show Blueprint", "-", "To Blueprint Book..."]);
+      expect(names(menu(file, "Export Blueprint"))).toEqual(["As File...", "Show Blueprint", "-", "To Blueprint Book...", "To Compakt Circuit..."]);
       // The book of the project: a blueprint out of it, a book into the project, the book out, and away with it.
       expect(names(menu(file, "Blueprint Book"))).toEqual(["Choose Blueprint...", "-", "Load Book From File...", "Paste Book...", "-", "Export As File...", "Show Book String", "-", "Remove Book From Project..."]);
       const items = BLUEPRINT_ITEMS.flatMap((label) => menu(file, label)).filter((item) => item.type !== "separator");
       // The commands of the book have no key: none next to those of the blueprint is free and says what it does.
-      expect(items.map((item) => item.accelerator)).toEqual(["CmdOrCtrl+Shift+O", "CmdOrCtrl+Shift+B", "CmdOrCtrl+Shift+E", "CmdOrCtrl+Shift+C", ...Array.from({ length: 7 }, () => undefined)]);
+      expect(items.map((item) => item.accelerator)).toEqual(["CmdOrCtrl+Shift+O", "CmdOrCtrl+Shift+B", "CmdOrCtrl+Shift+E", "CmdOrCtrl+Shift+C", ...Array.from({ length: 8 }, () => undefined)]);
       for (const item of items) click(item);
       expect(sent.map((command) => command.id)).toEqual([
-        "file.importBlueprint", "file.pasteBlueprint", "file.exportBlueprint", "file.showBlueprint", "file.exportToBook",
+        "file.importBlueprint", "file.pasteBlueprint", "file.exportBlueprint", "file.showBlueprint", "file.exportToBook", "file.exportToProcessor",
         "file.chooseFromBook", "file.loadBook", "file.pasteBook", "file.exportBook", "file.showBook", "file.removeBook",
       ]);
       // The three submenus and the four of their items that name a blueprint: no blueprint item anywhere else, the Edit menu included.

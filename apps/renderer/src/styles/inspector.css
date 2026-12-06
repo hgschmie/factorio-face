@@ -108,6 +108,33 @@
   margin: 0 0 12px;
 }
 
+/* What the tags of an entity of the mod Compakt circuits say: a label and its value per line, to read only. */
+.tag-list {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 8px;
+}
+
+.tag-list > div {
+  display: flex;
+  gap: 9px;
+  align-items: baseline;
+  font-size: var(--text-base);
+}
+
+.tag-list dt {
+  flex: 0 0 42%;
+  color: var(--text-muted);
+}
+
+.tag-list dd {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-soft);
+}
+
 /* One line while empty, as high as its text up to eight lines, then it scrolls: the settings below move as little as possible. */
 .description-field {
   padding-bottom: 16px;

@@ -24,11 +24,14 @@ const mods = [
 const data = standard as unknown as CatalogData;
 const catalog = createCatalog({ ...data, modules: [...data.modules, ...mods] });
 
-/** As the session does it for an import: the modules a new project has, and on top those the circuit uses. */
-function read(text: string) {
+/**
+ * As the session does it for an import: the modules a new project has, and on top those the circuit uses. With the mod a
+ * blueprint with a processor is a list of itself and its compakt circuits; the path `[]` is the blueprint itself.
+ */
+function read(text: string, select?: readonly number[]) {
   const services = new CatalogService(catalog, GAME);
   const modulesOf = (source: string): ImportModules => ({ modules: services.withModulesOn(modulesUsedOff(source, services)) ?? services.requested, switchedOn: [] });
-  return readBlueprint(text, services.instruments, undefined, modulesOf);
+  return readBlueprint(text, services.instruments, select, modulesOf);
 }
 
 describe("a blueprint with a processor", () => {
@@ -37,7 +40,7 @@ describe("a blueprint with a processor", () => {
     afterAll(() => setEntityTable(STANDARD_ENTITY_TABLE));
 
     it("opens with the processor and its connection points, and with the mod switched on", () => {
-      const reading = read(sample("wired"));
+      const reading = read(sample("wired"), []);
       expect(reading.kind).toBe("blueprint");
       if (reading.kind !== "blueprint") return;
       const { source, entities, total, modules } = reading.blueprint;
@@ -50,7 +53,7 @@ describe("a blueprint with a processor", () => {
     });
 
     it("warns about the processor while the mod is off, by the mod's title", () => {
-      const reading = read(sample("processor_1x1"));
+      const reading = read(sample("processor_1x1"), []);
       const services = new CatalogService(catalog, GAME);
       expect(reading.kind === "blueprint" && modulesUsedOff(reading.blueprint.source, services)).toEqual([COMPAKT_MODULE]);
       expect(services.entityWarning("compaktcircuit-processor_1x1")).toContain("Compakt circuits");

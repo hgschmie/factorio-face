@@ -4,13 +4,14 @@
 // `ProjectSession` (session/projectSession.ts).
 import type { EditorState, Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import type { CompaktPath } from "@face/blueprints";
 import type { PickerGroup, SpeakerInstrumentInfo } from "@face/catalog";
 import { canRotate, DEFAULT_FACING, facingOf, type Circuit, type Direction, type Entity, type EntityId, type Point, type PrototypeName, type SignalId, type Wire, type WireColor } from "@face/model";
 import type { BlueprintFileText, HiddenModuleItems } from "../../../desktop/src/ipc.ts";
 import { flipped, rotated, type FlipAxis, type RotationTurn } from "../entities/facing.ts";
 import type { EntityRegistry } from "../entities/registry.ts";
 import type { BlueprintExport, BlueprintReading, ImportedBlueprint, ImportedBook } from "../session/blueprints.ts";
-import type { BookChoice, BookExport, BookResult, BookStringExport, BookTarget, BookView } from "../session/book.ts";
+import type { BookChoice, BookExport, BookResult, BookStringExport, BookTarget, BookView, ProcessorExport, ProcessorPreview } from "../session/book.ts";
 
 export const WORKBENCH_MODES = ["circuit", "source", "split"] as const;
 export type WorkbenchMode = (typeof WORKBENCH_MODES)[number];
@@ -399,8 +400,9 @@ export interface WorkbenchState {
   readonly simulation: SimulationView;
   readonly catalog: CatalogView;
   /**
-   * The blueprint book the project holds, null without one: its label, its items as rows, the blueprint the circuit came from,
-   * and what is wrong with it when it cannot be read. The same object while neither the book nor the origin changed.
+   * The blueprint book the project holds, or the single blueprint it keeps for its compakt circuits (`BookView.kind`); null
+   * without one: its label, its items and compakt circuits as rows, the blueprint and the circuit the circuit of the project
+   * came from, and what is wrong with it when it cannot be read. The same object while neither the kept item nor the origin changed.
    */
   readonly book: BookView | null;
   /** Pending inspector edit of the single selected entity, if any. */
@@ -566,8 +568,14 @@ export interface WorkbenchCommands {
    * book (`select` then names one of them, by its `path`), or why it is neither. A blueprint of a book comes with the book
    * (`ImportedBlueprint.book`, the chosen item as its origin), and the list of a book with the book as a project of its own
    * (`book`, for `openBook`). It changes nothing.
+   *
+   * With the game data of the mod Compakt circuits, the rows of a book have the compakt circuits of each blueprint under it
+   * (`BookRow.processors`), and a single blueprint that holds some is a list as well (`item: "blueprint"`): the blueprint
+   * itself, with the path `[]`, and its circuits. `processors` names the circuit of a row; the blueprint that reading gives
+   * comes with the book or blueprint it is of, which the project keeps, and switches the mod on. Without that game data a
+   * blueprint with processors reads as any other, and its report says once that it holds compakt circuits.
    */
-  readBlueprint(text: string, select?: readonly number[]): BlueprintReading;
+  readBlueprint(text: string, select?: readonly number[], processors?: readonly number[]): BlueprintReading;
   /**
    * Opens an imported blueprint as a new project on the blueprint board: without a file, so that Save asks for a location, and
    * with unsaved changes until then. A blueprint of a book brings the book along: the project holds it, with that blueprint as
@@ -611,8 +619,13 @@ export interface WorkbenchCommands {
    * second time does not bring back names, comments or card positions of the first time.
    *
    * Refused, with nothing changed: a path that names no item, a book, a planner, or a blueprint without an entity the editor knows.
+   *
+   * With `processors` (`BookRow.processors` of a row that is `importable`) it is the compakt circuit inside those processors of
+   * the blueprint at `path` (`[]` for a kept blueprint) that becomes the circuit, and the origin; the mod is switched on with
+   * the other modules. Refused as well: a processor that is not there, one whose circuit cannot be read or has no entity the
+   * editor knows, and any of them without the game data of the mod.
    */
-  chooseFromBook(path: readonly number[]): BookChoice;
+  chooseFromBook(path: readonly number[], processors?: readonly number[]): BookChoice;
   /**
    * Writes the circuit into the book as a blueprint: as a new one at the end of the book at `target.path` (`[]` is the book
    * itself), or over the blueprint at `target.path`, which keeps its slot. Over the blueprint the circuit came from
@@ -628,6 +641,25 @@ export interface WorkbenchCommands {
    * it as well, unless the step that is undone is a `chooseFromBook`, which brings back the origin there was before the choice.
    */
   exportToBook(target: BookTarget): BookExport;
+  /**
+   * What `exportToProcessor` with the same target would write, said before it does: the findings of the mod's rules on the
+   * circuit as sentences (an entity off the mod's editing area, a wire longer than its reach, connection points without or
+   * with a wrong index), that the lamps get the tags of the mod, and the warnings of the export. None of the findings stops
+   * the write. It changes nothing. Refused like `exportToProcessor`.
+   */
+  previewProcessorExport(target?: CompaktPath): ProcessorPreview;
+  /**
+   * Writes the circuit into the compakt circuit processor at `target` of the book or kept blueprint (a row that is `writable`:
+   * `{ item: row.path, processors: row.processors }`); without a target, into the one the circuit came from. The circuit that
+   * was in the processor is gone but for its description, icons and snapping; every lamp of the new one gets the tags of the
+   * mod for that processor; the processor itself, its connection points and everything around it stay as they were. Each
+   * processor on the way and the kept item are encoded again. Afterwards that circuit is the origin and the project counts as
+   * changed. The kept item is no part of the undo history, as with `exportToBook`.
+   *
+   * Nothing changes when it fails: `reason: "circuit"` with the problems `exportBlueprint` gives, or `reason: "book"` with a
+   * sentence (nothing is kept, no such processor, its circuit cannot be read, a string would be too long).
+   */
+  exportToProcessor(target?: CompaktPath): ProcessorExport;
   /** The blueprint string of the book, to show and copy: for a book nothing was written into, the string it came in as, character for character. It changes nothing. */
   exportBook(): BookStringExport;
   /**

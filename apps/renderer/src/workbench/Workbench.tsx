@@ -3,8 +3,9 @@
 import type { Point } from "@face/model";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BlueprintFileText, FaceApi, MenuCommand } from "../../../desktop/src/ipc.ts";
-import { AttachBook, BookExported, BookUnavailable, ChooseFromBook, ExportToBook, RemoveBook } from "../blueprint/BlueprintBook.tsx";
-import { readBookPreview } from "../blueprint/bookText.ts";
+import type { CompaktPath } from "@face/blueprints";
+import { AttachBook, BlueprintNotice, BookExported, BookUnavailable, ChooseFromBook, ExportToBook, ExportToProcessor, ProcessorExported, RemoveBook } from "../blueprint/BlueprintBook.tsx";
+import { KEPT_IS_NO_BOOK, noProcessorText, readBookPreview } from "../blueprint/bookText.ts";
 import { BlueprintString, ExportProblems } from "../blueprint/ExportBlueprint.tsx";
 import { ImportBlueprint, ImportReport } from "../blueprint/ImportBlueprint.tsx";
 import { Canvas, type CanvasHandle, type CanvasViews } from "../canvas/Canvas.tsx";
@@ -19,7 +20,7 @@ import { InstrumentsContext } from "../inspector/instruments.ts";
 import type { SignalDescriber, SignalPickerRenderer } from "../inspector/SignalField.tsx";
 import { isTextEntryTarget, isTextField, usesArrowKeys } from "../platform.ts";
 import { clipboardIsForEntities, dropTextSelectionOnPress, pageTextIsSelected } from "../textSelection.ts";
-import type { BlueprintExport, BlueprintProblem, ImportedBlueprint, ImportedBook, ImportReportView } from "../session/blueprints.ts";
+import { compaktAvailable, type BlueprintExport, type BlueprintProblem, type ImportedBlueprint, type ImportedBook, type ImportReportView } from "../session/blueprints.ts";
 import type { BookChoice, BookResult, BookTarget } from "../session/book.ts";
 import type { GameDataController } from "../gameData/useGameData.ts";
 import { takeSettingsOpen } from "../gameData/reopen.ts";
@@ -75,13 +76,20 @@ type BlueprintDialog =
   | { readonly type: "exportToBook" }
   /** After an export into the book: `replaced` is the label the overwritten blueprint had, null for a new blueprint. */
   | { readonly type: "bookExported"; readonly replaced: string | null; readonly warnings: readonly string[] }
-  | { readonly type: "bookString"; readonly string: string }
+  /** `kept`: the string is that of a kept blueprint. */
+  | { readonly type: "bookString"; readonly string: string; readonly kept: boolean }
   | { readonly type: "removeBook" }
   /** A command needs a book and the project has none, or one that cannot be read. */
-  | { readonly type: "bookUnavailable" };
+  | { readonly type: "bookUnavailable" }
+  // Compakt circuits of the book or kept blueprint of the project.
+  | { readonly type: "exportToProcessor" }
+  /** After an export into a processor, which is then the origin. */
+  | { readonly type: "processorExported"; readonly warnings: readonly string[] }
+  /** What is in the way of a command of the kept item, where there is nothing to choose. */
+  | { readonly type: "notice"; readonly title: string; readonly message: string };
 
 /** The dialogs that show a book that can be read; they go when the project has no such book any more (another project was opened under them). */
-const SHOWS_BOOK: ReadonlySet<BlueprintDialog["type"]> = new Set(["chooseFromBook", "exportToBook", "bookExported", "bookString"]);
+const SHOWS_BOOK: ReadonlySet<BlueprintDialog["type"]> = new Set(["chooseFromBook", "exportToBook", "bookExported", "bookString", "exportToProcessor", "processorExported"]);
 
 const clipboardEvents = ["cut", "copy", "paste"] as const;
 
@@ -376,8 +384,8 @@ export function Workbench({ controller, api, appSettings, gameData, dataProblem 
   const chooseBlueprint = useCallback(() => withBook(() => setBlueprintDialog({ type: "chooseFromBook" })), [withBook]);
   // The blueprint replaces the circuit; what its import left out is reported as after an import.
   const chooseFromBook = useCallback(
-    (path: readonly number[]): BookChoice => {
-      const choice = commands.chooseFromBook(path);
+    (path: readonly number[], processors?: readonly number[]): BookChoice => {
+      const choice = commands.chooseFromBook(path, processors);
       if (choice.ok) setBlueprintDialog(choice.report ? { type: "report", name: choice.name, report: choice.report } : null);
       return choice;
     },
@@ -401,11 +409,33 @@ export function Workbench({ controller, api, appSettings, gameData, dataProblem 
   const openExportToBook = useCallback(
     () =>
       withBook(() => {
+        // A kept blueprint is no book: the way into it is the processor.
+        if (stateRef.current.book?.kind === "blueprint") return setBlueprintDialog({ type: "notice", title: "No blueprint book", message: KEPT_IS_NO_BOOK });
         writeFocusedField();
         const exported = commands.exportBlueprint();
         setBlueprintDialog(exported.ok ? { type: "exportToBook" } : { type: "problems", problems: exported.problems });
       }),
     [commands, withBook],
+  );
+  // The way back into the processor a circuit came from, or into another one of the kept item. Without a compakt circuit to
+  // write into, a dialog says why; what is in the way of a blueprint of the circuit is said before the choice, as for a book.
+  const openExportToProcessor = useCallback((): void => {
+    const current = stateRef.current.book;
+    if (current !== null && current.problem !== null) return setBlueprintDialog({ type: "bookUnavailable" });
+    if (!current?.rows.some((row) => row.writable)) return setBlueprintDialog({ type: "notice", title: "No compakt circuit", message: noProcessorText(current, compaktAvailable()) });
+    writeFocusedField();
+    const exported = commands.exportBlueprint();
+    setBlueprintDialog(exported.ok ? { type: "exportToProcessor" } : { type: "problems", problems: exported.problems });
+  }, [commands]);
+  const exportToProcessor = useCallback(
+    (target: CompaktPath): string | undefined => {
+      const result = commands.exportToProcessor(target);
+      if (result.ok) setBlueprintDialog({ type: "processorExported", warnings: result.warnings });
+      else if (result.reason === "circuit") setBlueprintDialog({ type: "problems", problems: result.problems });
+      else return result.message;
+      return undefined;
+    },
+    [commands],
   );
   const exportToBook = useCallback(
     (target: BookTarget, replaced: string | null): string | undefined => {
@@ -426,7 +456,7 @@ export function Workbench({ controller, api, appSettings, gameData, dataProblem 
           return void commands.saveBookFile();
         }
         const exported = commands.exportBook();
-        setBlueprintDialog(exported.ok ? { type: "bookString", string: exported.string } : { type: "bookUnavailable" });
+        setBlueprintDialog(exported.ok ? { type: "bookString", string: exported.string, kept: stateRef.current.book?.kind === "blueprint" } : { type: "bookUnavailable" });
       }),
     [commands, withBook],
   );
@@ -451,6 +481,9 @@ export function Workbench({ controller, api, appSettings, gameData, dataProblem 
 
   // Dirty-state handshake: main asks before closing a window that reported unsaved changes.
   useEffect(() => api?.setDirty(project.dirty), [api, project.dirty]);
+  // The File menu names the commands of the kept item after what it is.
+  const keptKind = book?.kind ?? null;
+  useEffect(() => api?.setKeptItem(keptKind), [api, keptKind]);
   useEffect(() => api?.onSaveBeforeClose(save), [api, save]);
 
   useEffect(() => {
@@ -485,6 +518,8 @@ export function Workbench({ controller, api, appSettings, gameData, dataProblem 
           return exportBlueprint("dialog");
         case "file.exportToBook":
           return openExportToBook();
+        case "file.exportToProcessor":
+          return openExportToProcessor();
         case "file.chooseFromBook":
           return chooseBlueprint();
         case "file.loadBook":
@@ -533,7 +568,7 @@ export function Workbench({ controller, api, appSettings, gameData, dataProblem 
       }
     };
     return api.onMenuCommand(run);
-  }, [api, commands, history, save, importBlueprintFile, exportBlueprint, openExportToBook, chooseBlueprint, loadBookFile, pasteBook, exportBook, askRemoveBook]);
+  }, [api, commands, history, save, importBlueprintFile, exportBlueprint, openExportToBook, openExportToProcessor, chooseBlueprint, loadBookFile, pasteBook, exportBook, askRemoveBook]);
 
   const errors = state.diagnostics.filter((diagnostic) => diagnostic.severity === "error").length;
   const warnings = state.diagnostics.length - errors;
@@ -740,7 +775,7 @@ export function Workbench({ controller, api, appSettings, gameData, dataProblem 
           {displayMode === "blueprint" ? "Tile grid" : "20 unit grid"}
         </span>
         <span className="project-meta">
-          {/* The blueprint book of the project and the blueprint the circuit came from; nothing without a book. Long labels are cut off. */}
+          {/* The blueprint book or kept blueprint of the project, and the blueprint and the processor the circuit came from; nothing without one. Long labels are cut off. */}
           {bookStatus && (
             <>
               <button type="button" className="status-book" title={bookStatus.title} onClick={chooseBlueprint}>
@@ -790,10 +825,15 @@ export function Workbench({ controller, api, appSettings, gameData, dataProblem 
       {blueprintDialog?.type === "bookExported" && readableBook && (
         <BookExported book={readableBook} replaced={blueprintDialog.replaced} warnings={blueprintDialog.warnings} close={closeBlueprintDialog} />
       )}
-      {blueprintDialog?.type === "bookString" && readableBook && <BlueprintString kind="book" exported={blueprintDialog} close={closeBlueprintDialog} />}
+      {blueprintDialog?.type === "bookString" && readableBook && <BlueprintString kind={blueprintDialog.kept ? "kept" : "book"} exported={blueprintDialog} close={closeBlueprintDialog} />}
+      {blueprintDialog?.type === "exportToProcessor" && readableBook && (
+        <ExportToProcessor book={readableBook} preview={commands.previewProcessorExport} write={exportToProcessor} close={closeBlueprintDialog} />
+      )}
+      {blueprintDialog?.type === "processorExported" && readableBook && <ProcessorExported book={readableBook} warnings={blueprintDialog.warnings} close={closeBlueprintDialog} />}
+      {blueprintDialog?.type === "notice" && <BlueprintNotice title={blueprintDialog.title} message={blueprintDialog.message} close={closeBlueprintDialog} />}
       {blueprintDialog?.type === "removeBook" && book && <RemoveBook book={book} remove={removeBook} close={closeBlueprintDialog} />}
       {blueprintDialog?.type === "bookUnavailable" && !readableBook && (
-        <BookUnavailable problem={book?.problem ?? null} loadFile={() => void loadBookFile()} paste={pasteBook} remove={askRemoveBook} close={closeBlueprintDialog} />
+        <BookUnavailable problem={book?.problem ?? null} single={book?.kind === "blueprint"} loadFile={() => void loadBookFile()} paste={pasteBook} remove={askRemoveBook} close={closeBlueprintDialog} />
       )}
 
       {!showCanvas && toast}

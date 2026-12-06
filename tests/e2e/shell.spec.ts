@@ -110,7 +110,7 @@ test("runs the renderer sandboxed, isolated and without remote or dynamic code",
   expect(inPage.api).toEqual([
     "applyGameData", "cancelGameDataRead", "catalogAssetUrl", "chooseGameFolder", "clearRecentProjects", "confirmUnsavedChanges", "discardGameData", "exportBlueprintFile", "getAppSettings", "getGameData",
     "getGameDataStatus", "getHiddenItems", "getRecentProjects", "importBlueprintFile", "loadProject", "newProject", "onAppSettingsChanged", "onGameDataRunChanged", "onMenuCommand", "onSaveBeforeClose", "openExample",
-    "openLastProject", "openProject", "paste", "platform", "readGameData", "resetGameFolder", "saveProject", "saveProjectAs", "setDirty", "setHiddenItems",
+    "openLastProject", "openProject", "paste", "platform", "readGameData", "resetGameFolder", "saveProject", "saveProjectAs", "setDirty", "setHiddenItems", "setKeptItem",
   ]);
   expect(inPage.eval).toBe("EvalError");
   expect(inPage.functionConstructor).toBe("EvalError");

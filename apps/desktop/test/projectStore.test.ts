@@ -223,7 +223,7 @@ describe("project file", () => {
     await expect(readProject(await projectFile("bad-json", zipSync({ ...validEntries(), "face.json": strToU8("{ nope") })))).rejects.toThrow(/not valid JSON/);
     const withManifest = (overrides: Record<string, unknown>): Uint8Array => zipSync({ ...validEntries(), "face.json": manifestEntry(overrides) });
     await expect(readProject(await projectFile("bad-manifest", withManifest({ circuits: ["../../outside.face"] })))).rejects.toThrow(ValidationError);
-    await expect(readProject(await projectFile("future-version", withManifest({ formatVersion: 3 })))).rejects.toThrow(/Unsupported project format version/);
+    await expect(readProject(await projectFile("future-version", withManifest({ formatVersion: 4 })))).rejects.toThrow(/Unsupported project format version/);
     const { "second.face": _second, ...withoutSecond } = validEntries();
     await expect(readProject(await projectFile("missing-circuit", zipSync(withoutSecond)))).rejects.toThrow(/lists second\.face but does not contain it/);
     // A circuit is an entry at the root, not one that merely ends in the same name.
@@ -492,6 +492,67 @@ describe("project file with a blueprint book", () => {
     await writeProject(path, withBook);
     await expect(writeProject(path, { ...project, book: book as ProjectData["book"] })).rejects.toThrow(ValidationError);
     expect(await readProject(path)).toEqual({ path, data: withBook });
+  });
+});
+
+describe("project file with a kept blueprint or a compakt circuit as the origin", () => {
+  const string = "0eNqVkMEKwjAQRH9l2XMQe1DBq78h";
+  const manifestText = async (path: string): Promise<string> => strFromU8(unzipSync(await readFile(path))["face.json"]!);
+  const written = (book: Record<string, unknown>, formatVersion: number): string => JSON.stringify({ ...project.manifest, formatVersion, book: { file: "book.txt", ...book } }, null, 2) + "\n";
+
+  it("writes a kept blueprint and the processors of an origin as version 3 and reads them back", async () => {
+    const cases: readonly NonNullable<ProjectData["book"]>[] = [
+      { string, kind: "blueprint" },
+      { string, kind: "blueprint", processors: [8, 3] },
+      { string, origin: [2, 0], processors: [9] },
+    ];
+    for (const [index, book] of cases.entries()) {
+      const path = await projectFile(`compakt-roundtrip-${index}`);
+      await writeProject(path, parseProjectData({ ...project, book }));
+      const { string: _string, ...listed } = book;
+      expect(await manifestText(path)).toBe(written(listed, 3));
+      expect(await readProject(path)).toEqual({ path, data: { ...project, manifest: { ...project.manifest, formatVersion: 3 }, book } });
+    }
+  });
+
+  it("writes a project that uses none of it exactly as before: versions 1 and 2, the same bytes of face.json", async () => {
+    const plain = await projectFile("compakt-none");
+    await writeProject(plain, project);
+    expect(await manifestText(plain)).toBe(JSON.stringify(project.manifest, null, 2) + "\n");
+    for (const [index, book] of [{ string }, { string, origin: [2, 0] }].entries()) {
+      const path = await projectFile(`compakt-book-${index}`);
+      await writeProject(path, { ...project, book });
+      const { string: _string, ...listed } = book;
+      expect(await manifestText(path)).toBe(written(listed, 2));
+    }
+  });
+
+  it("goes back to version 2 when the origin leaves the processor, and to version 1 without the kept item", async () => {
+    const path = await projectFile("compakt-versions");
+    await writeProject(path, { ...project, book: { string, origin: [1], processors: [0] } });
+    const loaded = (await readProject(path)).data;
+    expect(loaded.manifest.formatVersion).toBe(3);
+    await writeProject(path, parseProjectData({ ...loaded, book: { string, origin: [1] } }));
+    expect(await manifestText(path)).toBe(written({ origin: [1] }, 2));
+    const { book: _book, ...without } = (await readProject(path)).data;
+    await writeProject(path, parseProjectData(without));
+    expect(await manifestText(path)).toBe(JSON.stringify(project.manifest, null, 2) + "\n");
+  });
+
+  it("reads what version 3 is for in a file of any version, and refuses a record that is made up", async () => {
+    const fileWith = (name: string, overrides: Record<string, unknown>): Promise<string> => projectFile(name, zipSync({ ...validEntries(), "face.json": manifestEntry(overrides), "book.txt": strToU8(string) }));
+    const versionOne = await fileWith("compakt-version-1", { formatVersion: 1, book: { file: "book.txt", kind: "blueprint", processors: [4] } });
+    expect((await readProject(versionOne)).data.book).toEqual({ string, kind: "blueprint", processors: [4] });
+    for (const [name, book] of Object.entries({
+      "a-kind": { file: "book.txt", kind: "book" },
+      "an-origin": { file: "book.txt", kind: "blueprint", origin: [0] },
+      "no-processors": { file: "book.txt", processors: [] },
+      "a-fraction": { file: "book.txt", processors: [0.5] },
+      "too-deep": { file: "book.txt", processors: Array.from({ length: LIMITS.compaktOriginDepth + 1 }, () => 0) },
+      "too-far": { file: "book.txt", processors: [LIMITS.compaktOriginIndex + 1] },
+    })) {
+      await expect(readProject(await fileWith(`compakt-refused-${name}`, { formatVersion: 3, book }))).rejects.toThrow(ValidationError);
+    }
   });
 });
 
