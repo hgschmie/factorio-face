@@ -14,7 +14,7 @@ interface Position { readonly x: number; readonly y: number }
 interface Entity { readonly entity_number: number; readonly name: string; readonly position: Position; readonly tags?: Tags; readonly control_behavior?: unknown }
 interface Body { readonly entities: readonly Entity[]; readonly wires?: readonly unknown[]; readonly label?: string; readonly icons?: unknown; readonly version: number }
 interface Exported { readonly blueprint: Body }
-interface Step { readonly op: string; readonly sent?: Exported }
+interface Step { readonly op: string; readonly sent?: Exported; readonly exported?: Exported }
 interface Case { readonly label: string; readonly steps: readonly Step[] }
 interface Sample { readonly name: string; readonly string: string; readonly exported: Record<string, unknown>; readonly expanded: Record<string, unknown> }
 interface Fixture { readonly gameVersion: string; readonly mod: { readonly name: string; readonly version: string }; readonly samples: readonly Sample[]; readonly cases: readonly Case[] }
@@ -566,6 +566,48 @@ describe.skipIf(!fixture)(fixture ? `compakt circuits read and written, Factorio
         expect(Math.abs(computed!.ext_position.y - recorded.ext_position.y)).toBeLessThan(1e-16);
         expect(recorded.ext_position.y).toBeLessThan(-0.04);
       }
+    });
+
+    it("i: computes for one, two, three and eight lamps the tags the mod's editor wrote: the size and x to the last place, y to within one unit in the last place", () => {
+      /** The double a hexadecimal floating point text of the probe names (-0x1.8p1 is -3). */
+      const hex = (text: string): number => {
+        const [, sign, fraction, exponent] = /^(-?)0x[01](?:\.([0-9a-f]+))?p(-?\d+)$/.exec(text)!;
+        const value = text.includes("0x0") ? 0 : (1 + (fraction ? Number.parseInt(fraction, 16) / 16 ** fraction.length : 0)) * 2 ** Number(exponent);
+        return sign ? -value : value;
+      };
+      interface Read { readonly op: string; readonly width: number; readonly raised: string; readonly lamps: readonly { readonly x: string; readonly y: string }[] }
+      const recordings = cases.filter((entry) => entry.steps.some((step) => step.op === "lamp_tags"));
+      expect(recordings.map((entry) => entry.label.replace(/^i: lamps, /, ""))).toEqual([
+        ...["one", "two apart", "three in a row", "a block of two by four", "two at the corners of the editing area"].flatMap((layout) => [`${layout}, ${LARGE}`, `${layout}, ${SMALL}`]),
+        "editor: a lamp added, processor", "editor: a lamp added, processor_1x1",
+      ]);
+      const apart: string[] = [];
+      for (const entry of recordings) {
+        const at = entry.steps.findIndex((step) => step.op === "lamp_tags");
+        const read = entry.steps[at] as unknown as Read;
+        const exported = entry.steps.slice(at).find((step) => step.op === "blueprint")!.exported!;
+        const index = processorsOf(exported)[0]!;
+        const lamps = circuitOf(exported, index).entities.filter((entity) => entity.name === "small-lamp");
+        const computed = compaktLampTags(lamps.map((lamp) => lamp.position), exported.blueprint.entities[index]!.name);
+        expect(lamps.length).toBe(read.lamps.length);
+        // What the mod takes off every y, computed in the game: the arithmetic there and here gives the same number.
+        const raised = hex(read.raised);
+        expect(raised).toBe((read.width / 2.4) * 0.1);
+        lamps.forEach((lamp, place) => {
+          const recorded = lamp.tags as { ext_name: string; ext_position: Position };
+          const { ext_name, ext_position } = computed[place]!;
+          expect([entry.label, ext_name, ext_position.x]).toEqual([entry.label, recorded.ext_name, recorded.ext_position.x]);
+          expect(Math.abs(ext_position.y - recorded.ext_position.y)).toBeLessThanOrEqual(Math.abs(recorded.ext_position.y) * Number.EPSILON);
+          if (ext_position.y !== recorded.ext_position.y) apart.push(entry.label);
+          // The game reads its own text of the number as it stands in the blueprint.
+          expect([hex(read.lamps[place]!.x), hex(read.lamps[place]!.y)]).toEqual([recorded.ext_position.x, recorded.ext_position.y]);
+          // One lamp, or a row of them, has -raised by the mod's formula, which is what is computed here. Where the blueprint has the
+          // number next to it, it is the game's writing of the tag that put it there, not the arithmetic.
+          if (lamps.every((other) => other.position.y === lamp.position.y)) expect(ext_position.y).toBe(-raised);
+        });
+      }
+      expect(new Set(apart).size).toBeGreaterThan(0);
+      expect(apart).toContain(`i: lamps, one, ${LARGE}`);
     });
   });
 });

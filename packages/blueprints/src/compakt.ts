@@ -229,6 +229,9 @@ export function readCompaktCircuit(data: unknown, path: CompaktPath, limits?: Pa
  *   stored model and the tick of a processor": tick 1 builds the model, 100000 and none the processor's own; build.lua and
  *   processor.lua ask `procinfo.tick and procinfo.tick < model.tick`). When a model was stored in the game that reads the
  *   blueprint is not known here, so no number is safe and none is. Without a `model` the tick is never looked at and stays.
+ *   The same for a nested processor ("d: a nested processor that names a model and has no tick"), and for both as the editor
+ *   writes them into a game whose model is newer than the blueprint ("editor: a model, the tick dropped", "editor: a nested
+ *   model, the tick dropped": the game's own blueprint is built from the model there, the editor's keeps its circuit).
  */
 function writtenTags(tags: Json, blueprint: string): Json {
   const dropped = (key: string): boolean => key === "circuits" || (key === "tick" && truthy(tags.model));
@@ -435,10 +438,12 @@ const selectionWidth = (processor: string): number => (PROCESSOR_POINTS[processo
  * down around its center to a lamp size that halves with every doubling of the arrangement, and stand a tenth of the processor
  * above its center. Gives the tags in the order of `lamps`; none for a name that is no processor.
  *
- * Held against the recording for one lamp in each size of processor (the samples of fixture F-31: (0, -0.0999...) and
- * (0, -0.0498...), `compaktcircuit-lamp1`); the first differs from the recorded number by one unit in its last place, which
- * the same arithmetic in the game should not give and nothing recorded explains. For two and more lamps, where the spread and
- * the lamp size come in, it rests on the source alone.
+ * Held against what the mod's editor wrote for one, two, three and eight lamps in the large and in a small processor (the cases
+ * "i: lamps, ..." of fixture F-31, and the samples): `ext_name` and x are the recorded ones to the last place, y is within one
+ * unit in the last place. That unit is not the arithmetic: the game computes the same `scale * 0.1` as here (`raised` of the
+ * recording), and the tag of a single lamp, which is its negative, stands in the blueprint as the number next to it
+ * (-0.09993489583333336 for -0.09993489583333334). The mod adds the tag to a position on the map, which the game keeps in
+ * 1/256 of a tile. A circuit written with these tags builds with its lamps ("editor: a lamp added, ...").
  */
 export function compaktLampTags(lamps: readonly BlueprintPosition[], processor: string): CompaktLampTags[] {
   if (!isProcessorName(processor) || lamps.length === 0) return [];

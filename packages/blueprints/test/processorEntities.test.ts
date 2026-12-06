@@ -66,9 +66,10 @@ describe.skipIf(!fixture)("the entities of compakt circuits, Factorio 2.1.26 wit
     beforeAll(() => setEntityTable(COMPAKT_ENTITY_TABLE));
     afterAll(() => setEntityTable(STANDARD_ENTITY_TABLE));
 
-    it("has the six samples and the circuits inside their processors, a nested one among them", () => {
+    it("has the eight samples and the circuits inside their processors, nested ones among them", () => {
       expect(ALL.map(([where]) => where)).toEqual([
         "processor", "processor > 9", "wired", "wired > 10", "book[0]", "book[0] > 10", "processor_1x1", "processor_1x1 > 3", "processor-1x1_8", "processor-1x1_8 > 5", "nested", "nested > 9", "nested > 9 > 4",
+        "model", "model > 3", "nested-model", "nested-model > 9", "nested-model > 9 > 4",
       ]);
     });
 
@@ -191,8 +192,13 @@ describe.skipIf(!fixture)("the entities of compakt circuits, Factorio 2.1.26 wit
         expect(links(blueprint)).toEqual([{ __delete: true }, { __delete: true }, { __delete: true }, { __delete: true }]);
         expect(warnings).toEqual([{
           code: "unlinked", entities: points,
-          message: `${points.map((name) => `'${name}'`).join(", ")} name an entity by its place in the blueprint ('proc_index') that is not in the circuit. They are written as deleted ('__delete'), which removes them when the blueprint is built`,
+          message: `${points.map((name) => `'${name}'`).join(", ")} name an entity by its place in the blueprint ('proc_index') that is not in the circuit. They are written as deleted ('__delete') and without their wires, which removes them when the blueprint is built`,
         }]);
+        // The wires of such a point go with it: the mod stops the game at a wire to a point it has deleted ("g: a connection point marked deleted that has a wire").
+        const deleted = new Set(blueprint.entities.filter((entity) => entity.name === POINT).map((entity) => entity.entity_number));
+        expect(file().blueprint.wires!.filter(([from, , to]) => [from, to].some((end) => file().blueprint.entities[end - 1]!.name === POINT))).toHaveLength(3);
+        expect((blueprint.wires ?? []).filter(([from, , to]) => deleted.has(from) || deleted.has(to))).toEqual([]);
+        expect(blueprint.wires).toHaveLength(file().blueprint.wires!.length - 3);
         // Everything else is as it was, the tags of the other entities included.
         const others = (body: Body): unknown[] => body.entities.filter((entity) => entity.name !== POINT && !PROCESSORS.has(entity.name)).map(({ entity_number: _number, ...rest }) => rest);
         expect(others(blueprint)).toEqual(others(file().blueprint));

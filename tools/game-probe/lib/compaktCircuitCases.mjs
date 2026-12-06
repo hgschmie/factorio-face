@@ -2,9 +2,14 @@
 // by hand are made here with fflate alone, not with packages/blueprints, so that the fixture can be held against that package.
 // The game runs twice: `firstCases` build processors from blueprints written by hand, have the mod's editor write them anew and
 // blueprint them again; `secondCases` are made from what the game exported in the first run, changed the way a tool other than
-// the game would change it. A `signals` step may say what it expects; the fixture has both, and neither run stops at a difference.
+// the game would change it, and `editorCases` from what the editor's own code made of those exports (lib/compaktCircuitEdits.ts,
+// which `loadEdits` loads). A `signals` step may say what it expects; the fixture has both, and neither run stops at a difference.
+import { build } from "esbuild";
 import { strToU8, zlibSync } from "fflate";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { decodeString } from "./blueprintFixture.mjs";
+import { SAMPLES } from "./compaktCircuitFixture.mjs";
 
 // 2.1.26.0, which the game takes like its own 2.1.26.9 (fixture F-01).
 const VERSION = 562954250092544;
@@ -104,6 +109,16 @@ const exported = (as, rest = {}) => ({ op: "blueprint", as, ...rest });
 const OUT = { red: { "signal-A": 5 }, green: { "signal-C": 1 } };
 const NESTED_OUT = { red: { "signal-A": 5, "signal-D": 4 }, green: { "signal-C": 1 } };
 const out = (a) => ({ red: { "signal-A": a }, green: { "signal-C": 1 } });
+const nestedOut = (a, d = 4) => ({ red: { "signal-A": a, "signal-D": d }, green: { "signal-C": 1 } });
+const block = (left, top, columns, rows) => Array.from({ length: columns * rows }, (_, index) => at(left + (index % columns), top + Math.floor(index / columns)));
+/** Where the lamps of the cases "i" stand in the circuit, by the name of the arrangement. */
+export const LAMP_LAYOUTS = [
+  ["one", [at(0.5, 3.5)]],
+  ["two apart", [at(-3.5, 5.5), at(4.5, 7.5)]],
+  ["three in a row", block(0.5, 5.5, 3, 1)],
+  ["a block of two by four", block(0.5, 5.5, 4, 2)],
+  ["two at the corners of the editing area", [at(-14.5, -14.5), at(15.5, 15.5)]],
+];
 
 export function firstCases() {
   const inner = encodeString(innerCircuit());
@@ -227,6 +242,24 @@ export function firstCases() {
         { op: "build", at: at(-2, 0) }, WAIT, { op: "entities" }, { op: "connected", processor: 1, iopoint: 1 }, signals({ red: { "signal-A": 5, "signal-B": 6 }, green: { "signal-C": 1 } }), exported("as built"),
       ],
     },
+    // The model of "d: a stored model and the tick of a processor" (A = 5) is still stored: one game runs all cases.
+    {
+      label: "sample: processor that names a model",
+      asks: "d: a small processor that names the stored model, has a tick after the model's and A = 7: built, opened in the mod's editor and left again, blueprinted",
+      steps: [...built(single(PROCESSOR_1X1, { model: MODEL, tick: 100000, blueprint: other })), signals(out(7)), ...edited(), { op: "processors" }, { op: "models", name: PROCESSOR_1X1 }, signals(out(7)), exported("model")],
+    },
+    {
+      label: "d: a nested processor that names a model and has no tick",
+      asks: "d: a processor that holds a small processor which names the stored model (A = 5), has A = 7 and no tick: built, opened in the mod's editor and left again, blueprinted",
+      steps: [...built(single(PROCESSOR, { blueprint: encodeString(nestingCircuit({ model: MODEL }, 7)) })), signals(nestedOut(7)), ...edited(), { op: "processors" }, signals(nestedOut(7)), exported("nested model")],
+    },
+    ...LAMP_LAYOUTS.flatMap(([layout, places]) =>
+      [PROCESSOR, PROCESSOR_1X1].map((name) => ({
+        label: `i: lamps, ${layout}, ${name}`,
+        asks: `i: ${places.length === 1 ? "a lamp" : `${places.length} lamps`} without settings and without tags at ${places.map(({ x, y }) => `(${x}, ${y})`).join(", ")} of the circuit: what the mod's editor writes as ext_name and ext_position of each when it saves`,
+        steps: [...built(single(name, { blueprint: encodeString(innerCircuit({ extras: false, more: places.map((position) => ({ name: "small-lamp", position })) })) })), ...edited(), { op: "lamp_tags", processor: 1 }, exported("edited")],
+      })),
+    ),
   ];
 }
 
@@ -271,6 +304,9 @@ export function secondCases(first) {
   const nested = exportOf(first, "sample: nested processor", "nested");
   const setA = (body) => {
     body.entities.find((entity) => entity.name === "constant-combinator").control_behavior.sections.sections[0].filters[0].count = 11;
+  };
+  const deletePoints = (body) => {
+    for (const entity of body.entities) if (entity.name === IOPOINT) entity.tags = { __delete: true };
   };
   const reversed = (body) => body.entities.map((entity) => entity.entity_number).reverse();
   const forward = (body) => body.entities.map((entity) => entity.entity_number);
@@ -317,5 +353,88 @@ export function secondCases(first) {
     ),
     renumbering("e: proc_index left behind", "e: entities in reverse order and numbered anew, the wires following, proc_index as it was", (body) => reorder(body, reversed(body), (_, place) => place, false)),
     renumbering("e: numbers with gaps", "e: the entities in their order, numbered 10, 20, 30 and so on, wires and proc_index following", (body) => reorder(body, forward(body), (old) => old * 10, true)),
+    {
+      label: "g: a connection point marked deleted that has a wire",
+      asks: "g: the nested sample with the tags of the connection points of the nested processor replaced by { __delete: true }, which is what the mod's editor writes for a point without a processor; two of them have wires",
+      steps: [...built(withInner(nested, deletePoints)), signals(), ...edited(), exported("edited")],
+    },
+  ];
+}
+
+/**
+ * lib/compaktCircuitEdits.ts ({ EDIT_INPUTS, editCases }): TypeScript that imports the editor's packages and its session, which
+ * Node cannot run by stripping types, so it is bundled with esbuild first; the bundle is written to `workDir`.
+ */
+export async function loadEdits(workDir) {
+  const outfile = path.join(workDir, "compakt-circuit-edits.mjs");
+  await build({ entryPoints: [path.join(import.meta.dirname, "compaktCircuitEdits.ts")], bundle: true, format: "esm", platform: "node", target: "node24", outfile, logLevel: "silent" });
+  return import(`${pathToFileURL(outfile).href}?at=${Date.now()}`);
+}
+
+/** The strings of the first run the editor works on, by the names of lib/compaktCircuitEdits.ts, which are those of the samples. */
+export const editInputs = (first, names) => Object.fromEntries(names.map((name) => [name, exportOf(first, ...SAMPLES.find(([sample]) => sample === name).slice(1))]));
+
+/** The highest `tick` among the tags of the processors of a blueprint string, at any depth. */
+function lastTick(string) {
+  const ticks = processorsIn(decodeString(string)).flatMap(({ tags }) => [tags?.tick ?? 0, ...(typeof tags?.blueprint === "string" ? [lastTick(tags.blueprint)] : [])]);
+  return Math.max(0, ...ticks);
+}
+
+/**
+ * The cases of the second run that build what the editor wrote: `written` are the edits of lib/compaktCircuitEdits.ts
+ * ([{ key, input, what, path, string, warnings, findings }]) applied to the exports of the first run.
+ */
+export function editorCases(first, written) {
+  const of = (key) => {
+    const found = written.find((entry) => entry.key === key);
+    if (!found) throw new Error(`the editor wrote no '${key}'`);
+    return found;
+  };
+  const sampleOf = (name) => {
+    const [, label, as] = SAMPLES.find(([sample]) => sample === name);
+    return { with: label, as };
+  };
+  const wiredOut = { red: { "signal-A": 5, "signal-B": 6 }, green: { "signal-C": 1 } };
+  const wires = [{ op: "connected", processor: 1, iopoint: 1 }, { op: "connected", processor: 1, iopoint: 2 }];
+  /** Built, blueprinted, opened in the mod's editor and left, blueprinted again; both blueprints are held against `against`, a sample. */
+  const roundTrip = (key, expected, { against, before = [], after = [] } = {}) => {
+    const { input, what, path, string, warnings, findings } = of(key);
+    return {
+      label: `editor: ${key}`, asks: `${what}: built, blueprinted, and blueprinted again after the mod's editor`, editor: { from: input, path, warnings, findings }, compare: sampleOf(against ?? input),
+      steps: [...built(string), signals(expected), ...before, exported("as built"), ...edited(), { op: "processors" }, signals(expected), ...after, exported("edited")],
+    };
+  };
+  /** A model stored at a tick after every tick of `sample`; then the sample as the game wrote it and what the editor made of it, side by side. */
+  const model = (key, fromModel, expected) => {
+    const { input, what, path, string, warnings, findings } = of(key);
+    const sample = exportOf(first, sampleOf(input).with, sampleOf(input).as);
+    return {
+      label: `editor: ${key}`, editor: { from: input, path, warnings, findings },
+      asks:
+        `d: ${what}. The model (A = 5) is stored in this game at a tick after the tick of the sample. Processor 1 is the one the model is made from, ` +
+        "processor 2 the sample as the game wrote it, with its tick, and processor 3 what the editor wrote",
+      steps: [
+        { op: "wait", ticks: lastTick(sample) + 10 }, ...built(single(PROCESSOR_1X1, { blueprint: encodeString(innerCircuit({ extras: false })) })),
+        { op: "open", processor: 1 }, { op: "add_model", processor: 1, name: MODEL }, { op: "close", processor: 1 }, WAIT, { op: "models", name: PROCESSOR_1X1 },
+        { op: "import", string: sample }, { op: "build", at: at(8, 0) }, WAIT, { op: "import", string }, { op: "build", at: at(16, 0) }, WAIT,
+        { op: "processors" }, signals(fromModel, 2), signals(expected, 3), exported("as built"),
+      ],
+    };
+  };
+  return [
+    roundTrip("untouched, processor", OUT), roundTrip("untouched, wired", wiredOut, { before: wires }), roundTrip("untouched, nested", NESTED_OUT),
+    { ...roundTrip("untouched, book", wiredOut, { against: "wired", before: wires }), asks: `${of("untouched, book").what}: the blueprint in the first slot of the book built, blueprinted, and blueprinted again after the mod's editor` },
+    roundTrip("untouched, processor_1x1", OUT), roundTrip("untouched, processor-1x1_8", OUT),
+    roundTrip("a constant changed", out(13)),
+    roundTrip("an entity in front, proc_index follows", nestedOut(5, 6)),
+    roundTrip("a write two levels down", nestedOut(13)),
+    model("a model, the tick dropped", out(5), out(13)),
+    model("a nested model, the tick dropped", nestedOut(5), nestedOut(13)),
+    roundTrip("a lamp added, processor", OUT, { after: [{ op: "lamp_tags", processor: 1 }] }),
+    roundTrip("a lamp added, processor_1x1", OUT, { after: [{ op: "lamp_tags", processor: 1 }] }),
+    roundTrip("the nested processor removed", { red: { "signal-D": 4 }, green: {} }),
+    roundTrip("the blueprint itself, wired", wiredOut, { before: wires }),
+    roundTrip("the blueprint itself, nested", NESTED_OUT),
+    roundTrip("the blueprint itself, book", wiredOut, { against: "wired", before: wires }),
   ];
 }

@@ -357,9 +357,9 @@ Stages:
 2. Done (4f35e3b): `blueprint-data` is legal on every entity and holds `{"tags": ...}` for the modelled kinds; an entity without tags prints as before.
 3. Done (4f35e3b): `packages/model/src/unwired.ts` adds the three processors as hidden generic prototypes when the entity table has the mod. "Mod on" means the game data has the mod; the import switches the module on as for any mod entity. Without the mod in the data its entities are dropped as before.
 4. Done (4f35e3b): `packages/blueprints/src/compakt.ts` (`listCompaktCircuits`, `readCompaktCircuit`, `replaceCompaktCircuit`, `checkCompaktCircuit`, `compaktLampTags`, `CompaktPath`).
-5. Project and session: the stored book becomes "book or blueprint"; the origin is a `CompaktPath`. In work.
-6. Dialogs: import and choose lists, export into the processor, status line, read-only tag information in the inspector. In work. End-to-end spec on the user's word.
-7. The game with the mod imports what the editor wrote (probe). Open.
+5. Done (fac1d01): `ProjectBook` gains `kind: "blueprint"` and `processors`; project format version 3 only when one of them is there. `apps/renderer/src/session/compakt.ts`.
+6. Done (fac1d01), not seen in the app: import and choose lists, File > Export Blueprint > To Compakt Circuit, submenu "Kept Blueprint", status line, read-only tag section in the inspector. `tests/e2e/compaktCircuit.spec.ts` is written and was never run; `shell.spec.ts` was updated and not run.
+7. Done: the game builds what the editor's code wrote (F-31, cases "editor: ...", audit 16.4): untouched round trips, a changed constant, proc_index following an inserted entity, a write two levels down, the model cases with the tick dropped (a nested processor with a model and no tick included), added lamps, a removed nested processor, the blueprint itself. Defect found and fixed: a connection point written as `__delete` with a wire still on it stops the game (build.lua:808); the export now leaves those wires out. `compaktLampTags` is confirmed by ten recorded lamp cases: names and x exact, y exact or one unit in the last place off, which arises where the game stores the tag.
 
 Facts from F-31 that shape the code:
 
@@ -373,7 +373,8 @@ Facts from F-31 that shape the code:
 Open:
 
 - Unit tests fail on timeouts while the machine is under load (`apps/desktop/test/gameData/*`, the performance tests); with `--testTimeout=120000 --maxWorkers=4` 3520 of 3524 passed at 4f35e3b, the four left being those timing tests. A `make test` on a quiet machine is owed.
-- A probe case with several lamps saved by the mod's editor, to confirm `compaktLampTags`.
+- Window checks owed, on the user's word: `tests/e2e/compaktCircuit.spec.ts`, the full suite (not run since a60de13), the dialogs natively.
+- Overwriting another processor is one step without the second confirmation books have. Entities of an inner circuit that the editor cannot hold are dropped on open and gone on write-back; the export dialog does not count them. An empty processor cannot be opened. `checkCompaktCircuit` repeats the `unlinked` warning as `nested-iopoint`.
 - Not recorded: a blueprint made by a player through the GUI; the tags `label`, `sprite1`, `sprite2`; `input_values` other than `"{}"`; Space Age.
 - Connection points import as lamps and stack on their processor on the canvas; a processor has an `io` terminal like every generic entity and nothing stops a wire to it.
 

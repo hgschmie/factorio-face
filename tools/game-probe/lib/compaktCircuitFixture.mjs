@@ -10,13 +10,15 @@ const sorted = (record) => Object.fromEntries(Object.keys(record ?? {}).sort().m
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 // The exports of the first run that are the samples of the fixture: [name, label of the case, name of the export].
-const SAMPLES = [
+export const SAMPLES = [
   ["processor", "sample: compaktcircuit-processor", "plain"],
   ["wired", "sample: compaktcircuit-processor", "wired"],
   ["book", "sample: compaktcircuit-processor", "book"],
   ["processor_1x1", "sample: compaktcircuit-processor_1x1", "plain"],
   ["processor-1x1_8", "sample: compaktcircuit-processor-1x1_8", "plain"],
   ["nested", "sample: nested processor", "nested"],
+  ["model", "sample: processor that names a model", "model"],
+  ["nested-model", "d: a nested processor that names a model and has no tick", "nested model"],
 ];
 
 /**
@@ -108,6 +110,7 @@ function stepRecord(sent, seen, compared, imported) {
     close: () => ({ ...of, recursionError: seen.recursion_error }),
     inner: () => ({ ...of, entities: seen.entities && list(seen.entities), internalIopoints: seen.internal_iopoints && list(seen.internal_iopoints) }),
     add_model: () => ({ ...of, name: sent.name, refused: seen.refused }),
+    lamp_tags: () => ({ ...of, width: seen.width, raised: seen.raised, lamps: seen.lamps && list(seen.lamps) }),
     models: () => ({ name: sent.name, models: seen.models && list(seen.models).map(({ name, tick, blueprint, references }) => defined({ name, tick, blueprint: decoded(blueprint), references })) }),
   }[sent.op];
   if (!body) throw new Error(`no such step: ${sent.op}`);
@@ -137,7 +140,7 @@ export function buildFixture({ first, second, sent, mods, source }) {
         if (step.op === "import") imported = innerStrings(step.string);
         return step.op === "wait" ? undefined : stepRecord(step, seen[index].steps[at], compared, imported);
       }).filter(Boolean);
-      return defined({ label: entry.label, run: run + 1, asks: entry.asks, comparedWith: entry.compare && `${entry.compare.with}, ${entry.compare.as}`, steps });
+      return defined({ label: entry.label, run: run + 1, asks: entry.asks, editor: entry.editor, comparedWith: entry.compare && `${entry.compare.with}, ${entry.compare.as}`, steps });
     }),
   );
   return {
@@ -163,7 +166,11 @@ export function buildFixture({ first, second, sent, mods, source }) {
       "processors: what the mod keeps per processor (isPacked, model, tick, valueId, hasBlueprint, hasCircuits, internalIopoints: those of an open editor), the direction it faces (0 north, 4 east, 8 south, 12 west), iopoints: where its connection points 1, 2, 3 and so on stand relative to it, and standing: what stands within its bounding box. " +
       "signals: the circuit network signals on connection point `iopoint` (from 1) of processor `processor`, with what the probe expected where it expected something. connected: where that point stands relative to the processor and what its wires lead to " +
       "(connector 1 red, 2 green; origin: who made the wire). open, inner, close: the mod's editor through the hook: open builds the circuit on the editing surface, inner lists what stands there, close saves it as a player leaving the editor does. " +
-      "add_model and models: the open circuit stored as a model, and the models the mod has for a kind of processor. Processors are counted from 1 by position (x, then y). An `error` is what the game or the mod raised for a step.",
+      "add_model and models: the open circuit stored as a model, and the models the mod has for a kind of processor. lamp_tags: the tags ext_name and ext_position of every small-lamp in the circuit the mod keeps for a processor, " +
+      "read from that blueprint in the game: x and y as hexadecimal floating point texts (0x1.8p1 is 3), which name one double each, as the decimal texts of the game do not always; width is the width of the processor's selection box and " +
+      "raised a tenth of width / 2.4, computed in the game as the mod computes what it takes off the y of every lamp. " +
+      "A case with `editor` was written by the editor's own code from a sample (tools/game-probe/lib/compaktCircuitEdits.ts): from: the sample, path: the circuit that was read and written (processors: places in the `entities` lists, from 0; none: the blueprint itself), " +
+      "warnings: what the export said, findings: what the export dialog says the mod makes of the circuit. Processors are counted from 1 by position (x, then y). An `error` is what the game or the mod raised for a step.",
     samples: SAMPLES.map(([name, label, as]) => {
       const string = exportOf(label, as);
       const exported = decodeString(string);

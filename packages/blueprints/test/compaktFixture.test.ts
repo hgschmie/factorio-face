@@ -53,9 +53,12 @@ interface Step {
   readonly entities?: readonly { readonly name: string; readonly position: Position }[];
   readonly internalIopoints?: readonly Tags[];
   readonly models?: readonly { readonly name: string; readonly tick: number; readonly blueprint: Exported }[];
+  readonly width?: number;
+  readonly raised?: string;
+  readonly lamps?: readonly { readonly position: Position; readonly ext_name?: string; readonly x?: string; readonly y?: string }[];
 }
 
-interface Case { readonly label: string; readonly run: number; readonly steps: readonly Step[] }
+interface Case { readonly label: string; readonly run: number; readonly steps: readonly Step[]; readonly editor?: { readonly from: string; readonly path: { readonly item: readonly number[]; readonly processors: readonly number[] } } }
 interface Sample { readonly name: string; readonly string: string; readonly exported: Record<string, unknown>; readonly expanded: Record<string, unknown> }
 interface Fixture { readonly gameVersion: string; readonly mod: { readonly name: string; readonly version: string }; readonly samples: readonly Sample[]; readonly cases: readonly Case[] }
 
@@ -298,6 +301,30 @@ describe.skipIf(!fixture)(fixture ? `compakt circuits, Factorio ${fixture.gameVe
     });
   });
 
+  describe("d: models, what the first recording left open", () => {
+    it("a processor that names a model and was saved by the mod's editor after the model keeps its circuit, and the model stays what it was", () => {
+      const label = "sample: processor that names a model";
+      expect(signalsOf(label).map(([, , red]) => red["signal-A"])).toEqual([7, 7]);
+      const [model] = stepsOf(label, "models")[0]!.models!;
+      expect([model!.name, constantOf(model!.blueprint.blueprint, "signal-A")]).toEqual(["face-model", 5]);
+      const [written] = processorsOf(sample("model"));
+      expect(keys(written!.tags)).toEqual(["blueprint", "input_values", "model", "tick", "value_id"]);
+      expect(written!.tags!.tick).toBeGreaterThan(model!.tick);
+      expect(constantOf(innerOf(sample("model")), "signal-A")).toBe(7);
+    });
+
+    it("a nested processor that names a stored model and has no tick keeps its circuit, as one that stands in the world does; saved by the mod's editor it has a tick", () => {
+      const label = "d: a nested processor that names a model and has no tick";
+      const nestedOf = (data: Exported): Entity => innerOf(data).entities!.find(isProcessor)!;
+      const sent = nestedOf(caseOf(label).steps.find((step) => step.op === "import")!.sent!);
+      expect([sent.tags!.model, sent.tags!.tick, constantOf((sent.tags!.blueprint as Exported).blueprint, "signal-A")]).toEqual(["face-model", undefined, 7]);
+      expect(signalsOf(label)).toEqual([[1, 2, { "signal-A": 7, "signal-D": 4 }, { "signal-C": 1 }], [1, 2, { "signal-A": 7, "signal-D": 4 }, { "signal-C": 1 }]]);
+      const saved = nestedOf(sample("nested-model"));
+      expect(keys(saved.tags)).toEqual(["blueprint", "input_values", "model", "tick"]);
+      expect(constantOf((saved.tags!.blueprint as Exported).blueprint, "signal-A")).toBe(7);
+    });
+  });
+
   describe("e: proc_index", () => {
     const sentOrder = (label: string): unknown => stepsOf(label, "reexport")[0]!.sent!.blueprint.entities!.map((entity) => [entity.entity_number, entity.tags?.proc_index]);
     const readOrder = (label: string): unknown => stepsOf(label, "reexport")[0]!.exported!.blueprint.entities!.map((entity) => [entity.entity_number, entity.tags?.proc_index]);
@@ -357,6 +384,19 @@ describe.skipIf(!fixture)(fixture ? `compakt circuits, Factorio ${fixture.gameVe
       expect(signalsOf(label)).toEqual([[1, 2, {}, {}]]);
     });
 
+    it("a connection point marked deleted that still has a wire stops the mod with an error while the processor is built", () => {
+      const label = "g: a connection point marked deleted that has a wire";
+      const inner = innerOf(caseOf(label).steps.find((step) => step.op === "import")!.sent!);
+      const points = inner.entities!.filter((entity) => entity.name === IOPOINT);
+      expect(points.map((entity) => entity.tags)).toEqual([{ __delete: true }, { __delete: true }, { __delete: true }, { __delete: true }]);
+      expect(inner.wires!.filter(([from, , to]) => points.some((entity) => entity.entity_number === from || entity.entity_number === to))).toHaveLength(3);
+      const [error] = stepsOf(label, "build")[0]!.errors!;
+      expect(error).toContain("The mod Compakt circuits (2.2.0) caused a non-recoverable error.");
+      expect(error).toContain("LuaEntity API call when LuaEntity was invalid.");
+      expect(error).toContain("__compaktcircuit__/scripts/build.lua:808");
+      expect(signalsOf(label)).toEqual([[1, 2, {}, {}]]);
+    });
+
     it("an entity on the last tile of the editing area is built and saved", () => {
       const label = "g: inner blueprint out to x = 16.5";
       expect(signalsOf(label)).toEqual([[1, 2, ...OUT], [1, 3, { "signal-E": 8 }, {}], [1, 2, ...OUT], [1, 3, { "signal-E": 8 }, {}]]);
@@ -397,6 +437,143 @@ describe.skipIf(!fixture)(fixture ? `compakt circuits, Factorio ${fixture.gameVe
       expect(stepsOf(label, "build")[0]!.errors).toBeUndefined();
       expect(signalsOf(label)).toEqual([1, 2, 3, 4, 1, 2, 3, 4].map((point) => [1, point, {}, {}]));
       expect(innerOf(exportOf(label, "edited")).entities!.filter((entity) => entity.name === INTERNAL).map((entity) => entity.tags!.index)).toEqual([7, 0]);
+    });
+  });
+
+  describe("i: the tags of lamps", () => {
+    const layouts = ["one", "two apart", "three in a row", "a block of two by four", "two at the corners of the editing area"];
+    const lampsOf = (label: string): readonly Entity[] => innerOf(exportOf(label, "edited")).entities!.filter((entity) => entity.name === "small-lamp");
+
+    it("the mod's editor gives every lamp ext_name and ext_position, with settings or without: one size for all lamps of a circuit, smaller the further they spread and the smaller the processor", () => {
+      const sizes = (name: string): string[] => layouts.map((layout) => [...new Set(lampsOf(`i: lamps, ${layout}, ${name}`).map((lamp) => (lamp.tags!.ext_name as string).replace("compaktcircuit-", "")))].join());
+      expect(sizes(PROCESSOR)).toEqual(["lamp1", "lamp3", "lamp2", "lamp2", "lamp5"]);
+      expect(sizes(SMALL)).toEqual(["lamp1", "lamp4", "lamp3", "lamp3", "lamp6"]);
+      for (const layout of layouts) for (const name of [PROCESSOR, SMALL]) for (const lamp of lampsOf(`i: lamps, ${layout}, ${name}`)) expect([keys(lamp.tags), lamp.control_behavior]).toEqual([["ext_name", "ext_position"], undefined]);
+    });
+
+    it("the lamps keep their arrangement around its center, which stands a tenth of the processor's scale above the center of the processor", () => {
+      const places = (label: string): number[][] => lampsOf(label).map((lamp) => Object.values(lamp.tags!.ext_position as Position).map((value) => Math.round(value * 1e6) / 1e6));
+      expect(places(`i: lamps, three in a row, ${PROCESSOR}`)).toEqual([[-0.29, -0.099935], [0, -0.099935], [0.29, -0.099935]]);
+      expect(places(`i: lamps, three in a row, ${SMALL}`)).toEqual([[-0.145, -0.049805], [0, -0.049805], [0.145, -0.049805]]);
+      expect(places(`i: lamps, two apart, ${PROCESSOR}`)).toEqual([[-0.58, -0.244935], [0.58, 0.045065]]);
+      // The width of the selection box, from which the scale is taken: 1.2 and 0.6 tiles to each side, cut to 1/256 of a tile.
+      expect([PROCESSOR, SMALL].map((name) => stepsOf(`i: lamps, one, ${name}`, "lamp_tags")[0]!.width)).toEqual([614 / 256, 306 / 256]);
+    });
+  });
+
+  describe("what the editor wrote (lib/compaktCircuitEdits.ts of the probe), built by the game", () => {
+    const edited = cases.filter((entry) => entry.editor);
+    const of = (key: string): Case => caseOf(`editor: ${key}`);
+    const blueprintOf = (key: string, as: string): Step => of(key).steps.find((step) => step.op === "blueprint" && step.as === as)!;
+    /** The differences from the sample without those of every export: the tick it was made at and the mod's count of processors. */
+    const changes = (key: string, as: string): unknown[][] => blueprintOf(key, as).differences!.filter(({ path }) => !/\.(tick|value_id)$/.test(path)).map(({ path, was, is }) => [path.replace(/^blueprint\.entities\[\d+\]\.tags\.blueprint\.blueprint\./, ""), was, is]);
+    const sentTo = (key: string): Exported => {
+      const sent = of(key).steps.filter((step) => step.op === "import").at(-1)!.sent as Exported & { blueprint_book?: { blueprints: Exported[] } };
+      return sent.blueprint_book ? sent.blueprint_book.blueprints[0]! : sent;
+    };
+    const redOf = (key: string): unknown[] => of(key).steps.filter((step) => step.op === "signals").map((step) => [step.processor, step.red]);
+
+    it("nothing the editor wrote stopped the game or the mod, and every circuit is the one that was meant", () => {
+      expect(edited).toHaveLength(17);
+      expect(edited.flatMap((entry) => entry.steps.flatMap((step) => [(step as { error?: string }).error, ...(step.errors ?? [])].filter(Boolean).map((error) => `${entry.label}: ${error}`)))).toEqual([]);
+      expect(edited.flatMap((entry) => entry.steps.filter((step) => step.op === "build").map((step) => Object.keys(step.left ?? {})))).toEqual(edited.flatMap((entry) => entry.steps.filter((step) => step.op === "build").map(() => [])));
+      expect(edited.every((entry) => entry.steps.some((step) => step.op === "signals" && step.expected))).toBe(true);
+    });
+
+    it("untouched: read and written back by the editor, a circuit differs from the game's in the version of the blueprint and in the last place of a lamp's ext_position; after the mod's editor in nothing", () => {
+      const version = ["version", 562954250092553, 562954250092544];
+      const lamp = ["entities[4].tags.ext_position.y", -0.09993489583333336, -0.09993489583333334];
+      expect(changes("untouched, processor", "as built")).toEqual([lamp, version]);
+      expect(changes("untouched, wired", "as built")).toEqual([lamp, version]);
+      expect(changes("untouched, book", "as built")).toEqual([lamp, version]);
+      for (const key of ["nested", "processor_1x1", "processor-1x1_8"]) expect([key, changes(`untouched, ${key}`, "as built")]).toEqual([key, [version]]);
+      for (const key of ["processor", "wired", "book", "nested", "processor_1x1", "processor-1x1_8"]) {
+        expect([key, changes(`untouched, ${key}`, "edited")]).toEqual([key, []]);
+        expect(blueprintOf(`untouched, ${key}`, "as built").innerAsImported).toEqual([true]);
+      }
+      // The wires from outside are as they were, on the same connection points.
+      const wires = (label: string): unknown => caseOf(label).steps.filter((step) => step.op === "connected").slice(0, 2).map((step) => [step.offset, step.wires]);
+      expect(wires("editor: untouched, wired")).toEqual(wires("sample: compaktcircuit-processor"));
+      expect(wires("editor: untouched, book")).toEqual(wires("sample: compaktcircuit-processor"));
+    });
+
+    it("an edit: a changed constant is the only difference, and a nested processor behind an added entity is still connected because proc_index followed", () => {
+      const count = "entities[3].control_behavior.sections.sections[0].filters[0].count";
+      expect(changes("a constant changed", "edited")).toEqual([[count, 5, 13]]);
+      expect(redOf("a constant changed")).toEqual([[1, { "signal-A": 13 }], [1, { "signal-A": 13 }]]);
+      const key = "an entity in front, proc_index follows";
+      const sent = innerOf(sentTo(key));
+      expect(sent.entities!.map((entity) => entity.name.replace("compaktcircuit-", ""))).toEqual(["constant-combinator", "internal_iopoint", "iopoint", "iopoint", "processor_1x1", "iopoint", "iopoint", "constant-combinator", "internal_iopoint"]);
+      expect(sent.entities!.filter((entity) => entity.name === IOPOINT).map((entity) => entity.tags!.proc_index)).toEqual([5, 5, 5, 5]);
+      // A = 5 comes out of the nested processor: it is on its connection points. Left at 4, proc_index cuts it off ("e: proc_index left behind").
+      expect(redOf(key)).toEqual([[1, { "signal-A": 5, "signal-D": 6 }], [1, { "signal-A": 5, "signal-D": 6 }]]);
+      const saved = innerOf(blueprintOf(key, "edited").exported!);
+      expect(saved.entities!.filter((entity) => entity.name === IOPOINT).map((entity) => entity.tags!.proc_index)).toEqual(new Array(4).fill(saved.entities!.find(isProcessor)!.entity_number));
+      expect(constantOf(saved, "signal-E")).toBe(8);
+    });
+
+    it("a write two levels down is in the processor inside the processor, and the game builds it", () => {
+      const key = "a write two levels down";
+      expect(of(key).editor!.path.processors).toEqual([8, 3]);
+      const nested = (data: Exported): Body => (innerOf(data).entities!.find(isProcessor)!.tags!.blueprint as Exported).blueprint;
+      expect([constantOf(nested(sample("nested")), "signal-A"), constantOf(nested(sentTo(key)), "signal-A"), constantOf(nested(blueprintOf(key, "edited").exported!), "signal-A")]).toEqual([5, 13, 13]);
+      expect(redOf(key)).toEqual([[1, { "signal-A": 13, "signal-D": 4 }], [1, { "signal-A": 13, "signal-D": 4 }]]);
+    });
+
+    it("a model stored after the sample was made replaces the circuit of the sample, and not the circuit the editor wrote without the tick", () => {
+      const key = "a model, the tick dropped";
+      const [model] = stepsOf(`editor: ${key}`, "models")[0]!.models!;
+      const [sampleTags, writtenTags] = [processorsOf(sample("model"))[0]!.tags!, processorsOf(sentTo(key))[0]!.tags!];
+      expect(model!.tick).toBeGreaterThan(sampleTags.tick as number);
+      expect([keys(sampleTags), keys(writtenTags)]).toEqual([["blueprint", "input_values", "model", "tick", "value_id"], ["blueprint", "input_values", "model", "value_id"]]);
+      expect([constantOf(model!.blueprint.blueprint, "signal-A"), constantOf(innerOf(sample("model")), "signal-A"), constantOf(innerOf(sentTo(key)), "signal-A")]).toEqual([5, 7, 13]);
+      expect(redOf(key)).toEqual([[2, { "signal-A": 5 }], [3, { "signal-A": 13 }]]);
+      expect(blueprintOf(key, "as built").innerAsImported).toEqual([false, false, true]);
+    });
+
+    it("the same for a nested processor: the editor's write drops its tick and it keeps the edited circuit", () => {
+      const key = "a nested model, the tick dropped";
+      const nestedOf = (data: Exported): Entity => innerOf(data).entities!.find(isProcessor)!;
+      const [model] = stepsOf(`editor: ${key}`, "models")[0]!.models!;
+      expect(model!.tick).toBeGreaterThan(nestedOf(sample("nested-model")).tags!.tick as number);
+      expect([keys(nestedOf(sample("nested-model")).tags), keys(nestedOf(sentTo(key)).tags)]).toEqual([["blueprint", "input_values", "model", "tick"], ["blueprint", "input_values", "model"]]);
+      // The processor around it names no model and keeps its tick.
+      expect(processorsOf(sentTo(key))[0]!.tags!.tick).toBe(processorsOf(sample("nested-model"))[0]!.tags!.tick);
+      expect(redOf(key)).toEqual([[2, { "signal-A": 5, "signal-D": 4 }], [3, { "signal-A": 13, "signal-D": 4 }]]);
+    });
+
+    it("a lamp added in the editor has the tags the mod needs: the processor is built with both lamps, and the mod's editor writes the same size for them", () => {
+      for (const [key, size] of [["a lamp added, processor", "compaktcircuit-lamp2"], ["a lamp added, processor_1x1", "compaktcircuit-lamp3"]] as const) {
+        const lamps = (data: Exported): Entity[] => innerOf(data).entities!.filter((entity) => entity.name === "small-lamp");
+        expect(lamps(sentTo(key)).map((lamp) => [lamp.tags!.ext_name, lamp.control_behavior !== undefined])).toEqual([[size, true], [size, true]]);
+        expect(stepsOf(`editor: ${key}`, "build")[0]!.errors).toBeUndefined();
+        expect(stepsOf(`editor: ${key}`, "processors").map((step) => step.processors![0]!.standing[size])).toEqual([2, 2]);
+        expect(lamps(blueprintOf(key, "edited").exported!).map((lamp) => lamp.tags!.ext_name)).toEqual([size, size]);
+      }
+    });
+
+    it("the connection points of a processor that was removed in the editor are written deleted and without wires, and are gone once the mod built the circuit", () => {
+      const key = "the nested processor removed";
+      const sent = innerOf(sentTo(key));
+      const points = sent.entities!.filter((entity) => entity.name === IOPOINT);
+      expect(points.map((entity) => entity.tags)).toEqual(new Array(4).fill({ __delete: true }));
+      expect(sent.wires!.filter(([from, , to]) => points.some((entity) => entity.entity_number === from || entity.entity_number === to))).toEqual([]);
+      expect(stepsOf(`editor: ${key}`, "build")[0]!.errors).toBeUndefined();
+      expect(stepsOf(`editor: ${key}`, "inner")[0]!.entities!.map((entity) => entity.name).filter((name) => name === IOPOINT || name in POINTS)).toEqual([]);
+      expect(innerOf(blueprintOf(key, "edited").exported!).entities!.map((entity) => entity.name)).toEqual([INTERNAL, "constant-combinator", INTERNAL]);
+      expect(redOf(key)).toEqual([[1, { "signal-D": 4 }], [1, { "signal-D": 4 }]]);
+    });
+
+    it("the blueprint itself through the editor builds the same processor with the same circuit and the same wires from outside", () => {
+      for (const key of ["wired", "nested", "book"]) {
+        expect([key, changes(`the blueprint itself, ${key}`, "as built"), changes(`the blueprint itself, ${key}`, "edited")]).toEqual([key, [], []]);
+        expect(of(`the blueprint itself, ${key}`).editor!.path.processors).toEqual([]);
+      }
+      const inner = (data: Exported): unknown => processorsOf(data)[0]!.tags;
+      expect(inner(sentTo("the blueprint itself, wired"))).toEqual(inner(sample("wired")));
+      expect(inner(sentTo("the blueprint itself, nested"))).toEqual(inner(sample("nested")));
+      const wires = (label: string): unknown => caseOf(label).steps.filter((step) => step.op === "connected").slice(0, 2).map((step) => [step.offset, step.wires]);
+      expect(wires("editor: the blueprint itself, wired")).toEqual(wires("sample: compaktcircuit-processor"));
     });
   });
 

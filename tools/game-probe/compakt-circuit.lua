@@ -20,6 +20,7 @@
 --   inner      { processor }               what stands on the editing surface of an open processor
 --   add_model  { processor, name }         the open processor's circuit becomes a model
 --   models     { name }                    the models the mod has stored for a kind of processor
+--   lamp_tags  { processor }               the tags of the lamps in the circuit the mod keeps for a processor, numbers as hexadecimal texts
 --   wait       { ticks }
 -- Processors are counted from 1 in the order of their positions (x, then y); placed entities in the order they were placed.
 
@@ -249,6 +250,40 @@ end
 function OPS.add_model(context, step) return { refused = remote.call(HOOK, "add_model", processor_of(context, step), step.name) } end
 
 function OPS.models(_, step) return { models = remote.call(HOOK, "models", "player", step.name) } end
+
+-- A number as a hexadecimal floating point text (0x1.8p1 is 3), which names one double: the decimal texts of the game, in its
+-- JSON and from string.format alike, are not always the nearest ones.
+local function exact(number)
+  if not number then return nil end
+  if number == 0 then return "0x0p0" end
+  local mantissa, exponent = math.frexp(math.abs(number))
+  local fraction = mantissa * 2 - 1
+  local high = math.floor(fraction * 2 ^ 24)
+  local low = (fraction * 2 ^ 24 - high) * 2 ^ 28
+  return string.format("%s0x1.%06x%07xp%d", number < 0 and "-" or "", high, low, exponent - 1)
+end
+
+function OPS.lamp_tags(context, step)
+  local processor = processor_of(context, step)
+  local info = remote.call(HOOK, "info", processor)
+  if not (info and info.blueprint) then error("the mod keeps no circuit for the processor") end
+  local scratch = context.inventory[2]
+  scratch.clear()
+  scratch.import_stack(info.blueprint)
+  local lamps = {}
+  for _, entity in pairs(scratch.get_blueprint_entities() or {}) do
+    if entity.name == "small-lamp" then
+      local tags = entity.tags or {}
+      local place = tags.ext_position or {}
+      lamps[#lamps + 1] = { position = entity.position, ext_name = tags.ext_name, x = exact(place.x), y = exact(place.y) }
+    end
+  end
+  -- What the mod's editor takes off the y of every lamp (scripts/build.lua, save_packed_circuits2), computed here as it computes it.
+  local box = processor.selection_box
+  local width = box.right_bottom.x - box.left_top.x
+  local scale = width / 2.4
+  return { width = width, raised = exact(scale * 0.1), lamps = lamps }
+end
 
 function OPS.wait() return {} end
 

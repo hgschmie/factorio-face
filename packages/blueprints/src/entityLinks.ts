@@ -14,7 +14,10 @@ import type { BlueprintEntity } from "./schema.ts";
 /** The tags of a connection point of a nested processor: the place of the processor, and which of its points this is. Both whole numbers. */
 const LINK_TAG = "proc_index";
 const LINK_COMPANION = "iopoint_index";
-/** What the mod writes for a connection point whose processor is gone, as all of its tags; it removes such a point when it builds (scripts/build.lua, lines 272 and 707). */
+/**
+ * What the mod writes for a connection point whose processor is gone, as all of its tags; it removes such a point when it builds
+ * (scripts/build.lua, lines 272 and 707), and then fails at a wire that still names it, so the export leaves those wires out.
+ */
 const UNLINKED_TAGS: Json = { __delete: true };
 
 export interface Linked {

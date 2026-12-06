@@ -4,7 +4,8 @@
 // a blueprint written by hand, for one wired from outside, for one that holds a nested processor and for one inside a book; and
 // what they make of blueprints a tool other than the game would write: `blueprint` against `circuits`, a model with another
 // circuit, entities renumbered, tags of ours, a circuit beyond the editing area, connection points with missing, repeated and
-// impossible indexes, and an export of the game with a constant changed. The cases are in lib/compaktCircuitCases.mjs, the
+// impossible indexes, an export of the game with a constant changed, and what the editor's own code wrote into such exports
+// (lib/compaktCircuitEdits.ts: untouched, edited, into a nested processor, with a model, with lamps). The cases are in lib/compaktCircuitCases.mjs, the
 // scenario is compakt-circuit.lua, and compakt-circuit-hook.lua is appended to the control.lua of the probe's copy of the mod
 // (see there). The game runs twice, the second time with what the first one exported, with the base game, the mod and the mods
 // it requires, headless and sandboxed like the catalog dump (tools/catalog/lib/dump.mjs).
@@ -14,9 +15,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { configIni, gameArguments, scenarioArgs } from "../catalog/lib/commands.ts";
+import { configIni, gameArguments } from "../catalog/lib/commands.ts";
 import { locateGame, runGame } from "../catalog/lib/dump.mjs";
-import { firstCases, secondCases } from "./lib/compaktCircuitCases.mjs";
+import { editInputs, editorCases, firstCases, loadEdits, secondCases } from "./lib/compaktCircuitCases.mjs";
 import { buildFixture, fixtureErrors, serialiseFixture, summarise } from "./lib/compaktCircuitFixture.mjs";
 import { installMods } from "./lib/compaktCircuitMods.mjs";
 
@@ -32,6 +33,8 @@ const MODS = process.env.FACTORIO_MODS ?? path.join(os.homedir(), "Library", "Ap
 const SOURCE =
   "Recorded from the game by tools/game-probe/compakt-circuit.mjs with the mod switched on: LuaItemStack.import_stack, build_blueprint, create_blueprint and export_stack, LuaEntity.silent_revive with raise_revive, " +
   "the mod's event on_script_setup_blueprint, LuaEntity.get_signals and LuaWireConnector.connections; the mod's editor through the remote interface of tools/game-probe/compakt-circuit-hook.lua.";
+// The game gives up after this many ticks. A step takes one, and a case that stores a model waits until the game is older than the first run was.
+const TICKS = 20000;
 // The user's own game writes to the watched folders while it runs; such a run proves nothing and is repeated.
 const ATTEMPTS = 5;
 
@@ -62,7 +65,7 @@ function record(game, dumpRoot, setDir, cases, name) {
   const outputFile = path.join(setDir, "script-output", OUTPUT);
   const errorFile = path.join(setDir, "script-output", ERROR_OUTPUT);
   for (const file of [outputFile, errorFile]) fs.rmSync(file, { force: true });
-  const args = gameArguments(path.join(setDir, "config", "config.ini"), path.join(setDir, "mods"), scenarioArgs(SCENARIO));
+  const args = gameArguments(path.join(setDir, "config", "config.ini"), path.join(setDir, "mods"), ["--test-scenario", SCENARIO, "--test-ticks", String(TICKS)]);
   for (let attempt = 1; ; attempt++) {
     try {
       const run = runGame({ ...game, dumpRoot, cwd: setDir, args, sandbox: true, label: name, log: (line) => console.log(`  ${line}`) });
@@ -80,7 +83,7 @@ function record(game, dumpRoot, setDir, cases, name) {
   return recorded;
 }
 
-function main() {
+async function main() {
   const args = process.argv.slice(2);
   if (args.includes("--help")) return console.log(USAGE);
   const unknown = args.filter((arg) => arg !== "--check");
@@ -97,7 +100,9 @@ function main() {
 
   const sent = { first: firstCases() };
   const first = record(game, dumpRoot, setDir, sent.first, "first");
-  sent.second = secondCases(first);
+  // What the editor's own code makes of the exports of the first run: read, changed and written as its session does it.
+  const edits = await loadEdits(dumpRoot);
+  sent.second = [...secondCases(first), ...editorCases(first, edits.editCases(editInputs(first, edits.EDIT_INPUTS)))];
   const second = record(game, dumpRoot, setDir, sent.second, "second");
   const recorded = buildFixture({ first, second, sent, mods, source: SOURCE });
   const text = serialiseFixture(recorded);
@@ -117,7 +122,7 @@ function main() {
 }
 
 try {
-  main();
+  await main();
 } catch (error) {
   fail(error.stack ?? String(error));
 }

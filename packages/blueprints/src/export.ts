@@ -360,9 +360,11 @@ export function exportBlueprint(circuit: Circuit, options: ExportOptions = {}): 
   const numbers = new Map(circuit.entities.map((entity, index) => [entity.id, { entity, number: index + 1 }]));
   const warnings: ExportWarning[] = [];
   const wires = new Map<string, BlueprintWire>();
+  // A point written as deleted loses its wires: the mod destroys it while it builds the processor and then stops the game with an error at the first wire that names it (fixture F-31, "g: a connection point marked deleted that has a wire").
+  const deleted = new Set(unlinked.map((index) => index + 1));
   for (const wire of circuit.wires) {
     const [a, b] = [numbers.get(wire.a.entity), numbers.get(wire.b.entity)];
-    if (!a || !b) continue;
+    if (!a || !b || deleted.has(a.number) || deleted.has(b.number)) continue;
     const ends: [number, number][] = [[a.number, connectorId(a.entity, wire.a, wire.color)], [b.number, connectorId(b.entity, wire.b, wire.color)]];
     // The game writes the end with the lower entity number first.
     ends.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
@@ -387,8 +389,8 @@ export function exportBlueprint(circuit: Circuit, options: ExportOptions = {}): 
 
   const cut = unlinked.map((index) => circuit.entities[index]!.name);
   if (cut.length) {
-    const [names, them, removes] = [plural(cut.length, "names", "name"), plural(cut.length, "It is", "They are"), plural(cut.length, "removes it", "removes them")];
-    warnings.push({ code: "unlinked", entities: cut, message: `${listNames(cut)} ${names} an entity by its place in the blueprint ('proc_index') that is not in the circuit. ${them} written as deleted ('__delete'), which ${removes} when the blueprint is built` });
+    const [names, them, their, removes] = [plural(cut.length, "names", "name"), plural(cut.length, "It is", "They are"), plural(cut.length, "its", "their"), plural(cut.length, "removes it", "removes them")];
+    warnings.push({ code: "unlinked", entities: cut, message: `${listNames(cut)} ${names} an entity by its place in the blueprint ('proc_index') that is not in the circuit. ${them} written as deleted ('__delete') and without ${their} wires, which ${removes} when the blueprint is built` });
   }
 
   const sorted = [...wires.values()].sort((x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || x[3] - y[3]);
