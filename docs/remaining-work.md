@@ -353,19 +353,29 @@ Decisions of the user (2026-12-05):
 
 Stages:
 
-1. Recording with the real game (probe `make probe-compakt-circuit`, fixture, audit section). In work.
-2. Entity tags kept on every kind of entity through import, source and export (language change).
-3. With the mod on, processors are kept as entities although no wire connects to them.
-4. Blueprint package: list the compakt circuits of a blueprint or book (nested included), read one out, write one back; limits across levels.
-5. Project and session: the stored book becomes "book or blueprint"; the origin path can continue into a processor.
-6. Dialogs: import and choose lists, export into the processor, status line. End-to-end spec on the user's word.
-7. The game with the mod imports what the editor wrote (probe).
+1. Done (39a71e8): probe `make probe-compakt-circuit`, fixture F-31 (6 samples, 27 cases), audit section 16. The mod's editor needs a player, so the probe drives it through a hook appended to its own copy of the mod under `.runtime/`; facts "after the mod's editor saved" rest on that hook, not on a play session.
+2. Done (4f35e3b): `blueprint-data` is legal on every entity and holds `{"tags": ...}` for the modelled kinds; an entity without tags prints as before.
+3. Done (4f35e3b): `packages/model/src/unwired.ts` adds the three processors as hidden generic prototypes when the entity table has the mod. "Mod on" means the game data has the mod; the import switches the module on as for any mod entity. Without the mod in the data its entities are dropped as before.
+4. Done (4f35e3b): `packages/blueprints/src/compakt.ts` (`listCompaktCircuits`, `readCompaktCircuit`, `replaceCompaktCircuit`, `checkCompaktCircuit`, `compaktLampTags`, `CompaktPath`).
+5. Project and session: the stored book becomes "book or blueprint"; the origin is a `CompaktPath`. In work.
+6. Dialogs: import and choose lists, export into the processor, status line, read-only tag information in the inspector. In work. End-to-end spec on the user's word.
+7. The game with the mod imports what the editor wrote (probe). Open.
 
-Known from the source, to be confirmed by stage 1:
+Facts from F-31 that shape the code:
 
-- `compaktcircuit-iopoint` entities in an inner blueprint (the connection points of a nested processor) name their processor by `proc_index`, its position in the entity list. An export that renumbers entities has to rewrite it.
-- `set_tags` reads `tags.blueprint` and falls back to `tags.circuits`; a stale `circuits` is to be dropped on write.
-- Open: what a named `model` does when the innards differ from the stored model; where inner lamps show on the processor (computed by the mod on save in the game).
+- `blueprint` wins over `circuits`; the mod never exports both. `circuits` is dropped on write.
+- `proc_index` is the 1-based place of the nested processor in the `entities` list. A processor keeps its import place as `"entity_number"` in its `blueprint-data`; the export (`entityLinks.ts`) writes the new place. A point whose processor is gone is written as `{ "__delete": true }` with the export warning `unlinked`; this also applies to a blueprint that arrives with a stale index.
+- A stored model with a later tick than the processor's `tick` silently replaces the circuit. On write `tick` is removed from every processor on the path that names a `model`. A nested processor without a tick was not recorded (same condition in the source).
+- A circuit outside the editing area (tiles -16 to 16 per axis; the lower bound is from the source alone) still runs packed, but the mod's editor saves it empty the next time it is opened: the circuit is lost. The user chose a warning.
+- A small lamp with a control behaviour and without `ext_name`/`ext_position` stops the game with a non-recoverable error. The export has to write the tags (`compaktLampTags`, confirmed by the fixture for one lamp per circuit only; two or more lamps rest on the source, and the large processor's value differs by one ulp from the recording).
+- A wire beyond reach carries nothing when packed and is dropped by the mod's editor.
+
+Open:
+
+- Unit tests fail on timeouts while the machine is under load (`apps/desktop/test/gameData/*`, the performance tests); with `--testTimeout=120000 --maxWorkers=4` 3520 of 3524 passed at 4f35e3b, the four left being those timing tests. A `make test` on a quiet machine is owed.
+- A probe case with several lamps saved by the mod's editor, to confirm `compaktLampTags`.
+- Not recorded: a blueprint made by a player through the GUI; the tags `label`, `sprite1`, `sprite2`; `input_values` other than `"{}"`; Space Age.
+- Connection points import as lamps and stack on their processor on the canvas; a processor has an `io` terminal like every generic entity and nothing stops a wire to it.
 
 ## Custom combinators (discussed 2026-11-18, parked by the user)
 
