@@ -268,10 +268,10 @@ describe("the import report", () => {
   });
 
   it("names the entities of a note, the first few of many, and the kind of the note in a word", () => {
-    const report = imported(blueprint({ entities: Array.from({ length: 7 }, (_, index) => lamp(index + 1, index, { quality: "rare", tags: { a: 1 } })) })).report;
+    const report = imported(blueprint({ entities: Array.from({ length: 7 }, (_, index) => lamp(index + 1, index, { quality: "rare", items: [{ a: 1 }] })) })).report;
     expect(report?.settings).toEqual([
       { kind: "ignored", text: "small-lamp: quality is something the editor does not have", entities: "7 entities: lamp1, lamp2, lamp3, lamp4, lamp5 and 2 more" },
-      { kind: "ignored", text: "small-lamp: tags is something the editor does not have", entities: "7 entities: lamp1, lamp2, lamp3, lamp4, lamp5 and 2 more" },
+      { kind: "ignored", text: "small-lamp: items is something the editor does not have", entities: "7 entities: lamp1, lamp2, lamp3, lamp4, lamp5 and 2 more" },
     ]);
     expect((["ignored", "invalid", "changed", "reset"] as const).map(noteWord)).toEqual(["Ignored", "Invalid", "Changed", "Reset"]);
   });

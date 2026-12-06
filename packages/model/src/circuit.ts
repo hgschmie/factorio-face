@@ -92,6 +92,13 @@ interface EntityBase {
    * behaviour, the size, the rotation and the wire reach.
    */
   readonly prototype: PrototypeName;
+  /**
+   * What a blueprint says about the entity that the editor does not model: the JSON text of an object laid out like the blueprint
+   * entity, kept as it is and written back on export. For a generic entity everything beside its settings (recipe, filters,
+   * quality, a direction that is no quarter turn, fields of the control behaviour without a setting, `tags`), with the modelled
+   * fields written over it; for an entity with a kind of its own the `tags` a mod gave it, and nothing else. Absent when there is nothing.
+   */
+  readonly blueprintData?: string;
 }
 
 // Constant combinator
@@ -282,12 +289,6 @@ export type EntitySettings = Readonly<Record<string, SettingValue>>;
 export interface GenericEntity extends EntityBase {
   readonly kind: "entity";
   readonly settings: EntitySettings;
-  /**
-   * What a blueprint says about the entity that the editor does not model (recipe, filters, quality, a direction that is no
-   * quarter turn, fields of the control behaviour without a setting): the JSON text of an object laid out like the blueprint
-   * entity, kept as it is and written back on export with the modelled fields over it. Absent when there is nothing.
-   */
-  readonly blueprintData?: string;
 }
 
 export type Entity = ConstantCombinator | ArithmeticCombinator | DeciderCombinator | SelectorCombinator | Lamp | Pole | Speaker | GenericEntity;

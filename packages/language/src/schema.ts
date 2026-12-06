@@ -27,6 +27,8 @@ export interface PropertySpec {
   /** Selector only: the operations this property belongs to. Absent means always legal. */
   readonly operations?: readonly SelectorOperation[];
   readonly detail: string;
+  /** Taken where it stands, and not among the names a completion or a message offers (`propertyNames`). */
+  readonly unlisted?: true;
 }
 
 /** What a kind is called in a sentence: "an electric pole". */
@@ -69,7 +71,7 @@ export function takesEmptySignal(kind: EntityKind): boolean {
 
 const DESCRIPTION: PropertySpec = { name: "description", values: [{ type: "string" }], detail: "In-game entity description" };
 
-/** The property of a generic entity that holds what a blueprint says about it and the editor does not model, as JSON text. */
+/** The property of an entity that holds what a blueprint says about it and the editor does not model, as JSON text. */
 export const BLUEPRINT_DATA_PROPERTY = "blueprint-data";
 
 const NETWORK_WORDS = oneOf(...WIRE_COLORS, NO_NETWORK);
@@ -86,6 +88,9 @@ function settingProperty(spec: SettingSpec): PropertySpec[] {
 }
 
 const BLUEPRINT_DATA: PropertySpec = { name: BLUEPRINT_DATA_PROPERTY, values: [{ type: "string" }], detail: "What a blueprint says about the entity beyond its circuit settings, as JSON text; kept for the export" };
+
+/** The same property of an entity with a kind of its own, where it holds the tags of the entity and nothing else: what a blueprint import writes, and nothing a writer is offered. */
+const KEPT_TAGS: PropertySpec = { ...BLUEPRINT_DATA, detail: "The tags a blueprint has for the entity, as JSON text; kept for the export", unlisted: true };
 
 /** Every setting word of every prototype type, a word once per form it has (`read-contents` is a switch for a chest and a mode for a belt). */
 function allSettingProperties(): PropertySpec[] {
@@ -129,7 +134,7 @@ const OWN_PROPERTIES: Readonly<Record<EntityKind, readonly PropertySpec[]>> = {
   ],
   pole: [],
   // Every setting any generic entity has; `propertiesFor` narrows them to the ones of a prototype.
-  entity: [...allSettingProperties(), BLUEPRINT_DATA],
+  entity: allSettingProperties(),
   speaker: [
     { name: "pitch", values: [SIGNAL], detail: "Signal value is pitch: the value of this signal picks the note, 1 being the first of the instrument; takes the place of 'when'" },
     { name: "instrument", values: [{ type: "name", of: "instrument" }], detail: "Instrument (sound category) by its name in the game data (default: the first)" },
@@ -146,7 +151,7 @@ const OWN_PROPERTIES: Readonly<Record<EntityKind, readonly PropertySpec[]>> = {
   ],
 };
 
-export const ENTITY_PROPERTIES: Readonly<Record<EntityKind, readonly PropertySpec[]>> = Object.fromEntries(ENTITY_KINDS.map((kind) => [kind, [DESCRIPTION, ...OWN_PROPERTIES[kind]]])) as Record<EntityKind, PropertySpec[]>;
+export const ENTITY_PROPERTIES: Readonly<Record<EntityKind, readonly PropertySpec[]>> = Object.fromEntries(ENTITY_KINDS.map((kind) => [kind, [DESCRIPTION, ...OWN_PROPERTIES[kind], kind === "entity" ? BLUEPRINT_DATA : KEPT_TAGS]])) as Record<EntityKind, PropertySpec[]>;
 
 export const SECTION_PROPERTIES: readonly PropertySpec[] = [
   { name: "active", values: [BOOL], detail: "Whether the section is active (default true)" },
@@ -230,9 +235,9 @@ export function lookupProperty(kind: EntityKind, name: string, variant: Property
   return named.length ? { status: "inapplicable", operations: named.flatMap((p) => p.operations ?? []) } : { status: "unknown" };
 }
 
-/** The names of the properties legal in an entity of `kind`, each once. */
+/** The names of the properties an entity of `kind` is offered, each once. */
 export function propertyNames(kind: EntityKind, variant?: PropertyVariant, inSection = false): string[] {
-  return [...new Set((inSection ? SECTION_PROPERTIES : propertiesFor(kind, variant)).map((p) => p.name))];
+  return [...new Set((inSection ? SECTION_PROPERTIES : propertiesFor(kind, variant)).filter((p) => !p.unlisted).map((p) => p.name))];
 }
 
 /** The words in front of `when` that a generic entity of this prototype takes: `logistic`, `harvest`. The enable condition has none. */

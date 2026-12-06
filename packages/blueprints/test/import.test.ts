@@ -304,7 +304,6 @@ describe("import: common fields", () => {
     expect(report.settings).toEqual([
       { prototype: "small-lamp", field: "mirror", kind: "changed", message: "is on; the editor does not mirror entities", count: 2, entities: ["lamp1", "lamp2"] },
       { prototype: "small-lamp", field: "quality", kind: "ignored", message: "is something the editor does not have", count: 2, entities: ["lamp1", "lamp2"] },
-      { prototype: "small-lamp", field: "tags", kind: "ignored", message: "is something the editor does not have", count: 2, entities: ["lamp1", "lamp2"] },
       { prototype: "small-lamp", field: "items", kind: "ignored", message: "is something the editor does not have", count: 2, entities: ["lamp1", "lamp2"] },
       { prototype: "small-lamp", field: "wires", kind: "ignored", message: "is something the editor does not have", count: 2, entities: ["lamp1", "lamp2"] },
       { prototype: "small-lamp", field: "future_field", kind: "ignored", message: "is something the editor does not have", count: 2, entities: ["lamp1", "lamp2"] },

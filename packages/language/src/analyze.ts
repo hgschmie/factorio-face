@@ -455,7 +455,10 @@ class Analyzer {
     const direction = node.facing?.direction?.text as Direction | undefined;
     const placement: Placement | undefined = tile || direction ? compact({ tile, direction }) : undefined;
     const description = sorted.values.get("description")?.value as string | undefined;
-    const base = compact({ id, name, position, placement, description, prototype });
+    const data = sorted.values.get(BLUEPRINT_DATA_PROPERTY)?.value as string | undefined;
+    if (data !== undefined && !isJsonObject(data)) this.report(sorted.properties.get(BLUEPRINT_DATA_PROPERTY)!.value!, "invalid-value", `'${BLUEPRINT_DATA_PROPERTY}' is the JSON text of an object, as a blueprint has it for the entity`);
+    const blueprintData = data !== undefined && isJsonObject(data) ? data : undefined;
+    const base = compact({ id, name, position, placement, description, prototype, blueprintData });
     const label = node.name ?? node.word;
     switch (kind) {
       case "constant": return { ...base, ...this.constant(sorted, label) };
@@ -469,11 +472,8 @@ class Analyzer {
     }
   }
 
-  /** A generic entity: the settings its prototype type has (in the form of the model: none at its default) and the blueprint data kept with it. */
+  /** A generic entity: the settings its prototype type has, in the form of the model: none at its default. */
   private generic(prototype: PrototypeName, sorted: Sorted): EntityConfig<"entity"> {
-    const data = sorted.values.get(BLUEPRINT_DATA_PROPERTY)?.value as string | undefined;
-    if (data !== undefined && !isJsonObject(data)) this.report(sorted.properties.get(BLUEPRINT_DATA_PROPERTY)!.value!, "invalid-value", `'${BLUEPRINT_DATA_PROPERTY}' is the JSON text of an object, as a blueprint has it for the entity`);
-    const blueprintData = data !== undefined && isJsonObject(data) ? data : undefined;
     const settings: Record<string, SettingValue> = {};
     for (const spec of settingSpecsOf(prototype)) {
       if (spec.type === "condition") {
@@ -486,7 +486,7 @@ class Analyzer {
       if (!value) continue;
       settings[spec.key] = spec.type === "networks" ? networkSelection(value.value as string) : (value.value as SettingValue);
     }
-    return compact({ kind: "entity" as const, settings: normalizedSettings(prototype, settings), blueprintData });
+    return { kind: "entity", settings: normalizedSettings(prototype, settings) };
   }
 
   private selectorOperation(statements: readonly CstStatement[]): SelectorOperation {

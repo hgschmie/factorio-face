@@ -10,7 +10,8 @@ import {
   type Blueprint, type BlueprintCondition, type BlueprintDeciderCondition, type BlueprintDeciderOutput, type BlueprintEntity, type BlueprintFile, type BlueprintNetworks, type BlueprintSection, type BlueprintSignal, type BlueprintWire,
   type SelectorControlBehavior,
 } from "./schema.ts";
-import { parseBlueprintData, writeGeneric } from "./generic.ts";
+import { relinkEntities, type Linked } from "./entityLinks.ts";
+import { LISTED, parseBlueprintData, writeGeneric } from "./generic.ts";
 import { encodeBlueprintString } from "./string.ts";
 
 export interface ExportOptions {
@@ -32,7 +33,7 @@ export interface ExportProblem {
   readonly message: string;
 }
 
-export type ExportWarningCode = "description-lost" | "wire-too-long" | "no-item";
+export type ExportWarningCode = "description-lost" | "wire-too-long" | "no-item" | "unlinked";
 
 /** Something the blueprint does not carry, or that the game may not take as it is. */
 export interface ExportWarning {
@@ -77,8 +78,8 @@ class Exporter {
     return id && this.signal(id);
   }
 
-  /** The kept data of a generic entity; what is not the JSON of an object is a problem and counts as none. */
-  private kept(entity: EntityOfKind<"entity">): Readonly<Record<string, unknown>> {
+  /** The kept data of an entity; what is not the JSON of an object is a problem and counts as none. */
+  private kept(entity: Entity): Readonly<Record<string, unknown>> {
     const kept = parseBlueprintData(entity.blueprintData);
     if (!kept) this.problems.push({ code: "invalid-blueprint-data", entities: [entity.name], message: `'${entity.name}' cannot be exported: its blueprint data ('blueprint-data') is not the JSON text of an object` });
     return kept ?? {};
@@ -250,23 +251,29 @@ class Exporter {
     }
   }
 
-  entity(entity: Entity, number: number, origin: Point): BlueprintEntity {
+  /** The entity as the blueprint has it, with the place it kept from the blueprint it was read from (`entityLinks.ts`). */
+  entity(entity: Entity, number: number, origin: Point): Linked {
     this.current = entity.name;
     const facing = facingOf(entity);
     const tile = entity.placement?.tile ?? origin;
     // The game has the description on the four combinators only.
     const description = entity.description && isCombinator(entity) ? { player_description: entity.description } : {};
-    const kept = entity.kind === "entity" ? this.kept(entity) : {};
-    // A generic entity writes its direction with the fields it kept, where it kept one.
+    const kept = this.kept(entity);
+    // A generic entity writes its direction and its tags with the fields it kept, where it kept them. Of the kept data of any
+    // other entity the tags are written, after everything else as the game has them, and nothing besides.
     const direction = entity.kind !== "entity" && canRotate(entity) && facing !== "north" ? DIRECTION_NUMBERS[facing] : undefined;
-    return {
+    const tags = entity.kind !== "entity" && kept.tags !== undefined && kept.tags !== null ? { tags: kept.tags } : {};
+    const listed = kept[LISTED];
+    const written: BlueprintEntity = {
       entity_number: number,
       name: entity.prototype,
       position: { x: tile.x - origin.x, y: tile.y - origin.y },
       ...(direction !== undefined && { direction }),
       ...this.settings(entity, kept),
       ...description,
+      ...tags,
     };
+    return { entity: written, ...(typeof listed === "number" && { listed }) };
   }
 
   finish(): void {
@@ -345,7 +352,7 @@ export function exportBlueprint(circuit: Circuit, options: ExportOptions = {}): 
   const problems = placementProblems(circuit);
   const exporter = new Exporter(options.instruments);
   const origin = platformOrigin(circuit);
-  const entities = circuit.entities.map((entity, index) => exporter.entity(entity, index + 1, origin));
+  const { entities, unlinked } = relinkEntities(circuit.entities.map((entity, index) => exporter.entity(entity, index + 1, origin)));
   exporter.finish();
   problems.push(...exporter.problems);
   if (problems.length) return { ok: false, problems };
@@ -376,6 +383,12 @@ export function exportBlueprint(circuit: Circuit, options: ExportOptions = {}): 
   if (unbuildable.length) {
     const [them, their] = [plural(unbuildable.length, "it", "them"), plural(unbuildable.length, "its", "their")];
     warnings.push({ code: "no-item", entities: unbuildable, message: `No item builds ${listNames(unbuildable)}; the game leaves ${them} and ${their} wires out when it reads the blueprint` });
+  }
+
+  const cut = unlinked.map((index) => circuit.entities[index]!.name);
+  if (cut.length) {
+    const [names, them, removes] = [plural(cut.length, "names", "name"), plural(cut.length, "It is", "They are"), plural(cut.length, "removes it", "removes them")];
+    warnings.push({ code: "unlinked", entities: cut, message: `${listNames(cut)} ${names} an entity by its place in the blueprint ('proc_index') that is not in the circuit. ${them} written as deleted ('__delete'), which ${removes} when the blueprint is built` });
   }
 
   const sorted = [...wires.values()].sort((x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || x[3] - y[3]);

@@ -8,6 +8,7 @@
 
 import { TERMINALS, type Direction, type Entity, type EntityId, type Placement, type Point } from "./circuit.ts";
 import { prototypeData, type EntityShape } from "./prototypes.ts";
+import { standsOnOthers } from "./unwired.ts";
 
 /** The direction an entity without a `facing` clause faces. */
 export const DEFAULT_FACING: Direction = "east";
@@ -104,8 +105,9 @@ export function isTileCenter(entity: EntityShape, direction: Direction, center: 
   return Number.isInteger(center.x - width / 2) && Number.isInteger(center.y - height / 2);
 }
 
-/** The tiles an entity covers, row by row from the top-left one. */
+/** The tiles an entity covers, row by row from the top-left one. None for one that stands on other entities (`standsOnOthers`): nothing is in its way, and it is in the way of nothing. */
 export function occupiedTiles(entity: EntityShape, direction: Direction, center: Point): Point[] {
+  if (standsOnOthers(entity.prototype)) return [];
   const origin = tileOrigin(entity, direction, center);
   const { width, height } = tileSize(entity, direction);
   const tiles: Point[] = [];

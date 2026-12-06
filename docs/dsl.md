@@ -132,6 +132,21 @@ decider-combinator gate at (300, 80) {
 
 The text is kept exactly as written, including blanks at either end. An empty description is the same as none: the editor removes the property instead of writing `description = ""` (one written by hand stays until it is changed). The description never affects the simulation. The game has it on the four combinators only (`player_description` in a blueprint); on every other entity it is a note of the project. No length limit is enforced: none is documented for the game (open; `docs/factorio-audit.md` 3.2 states none).
 
+`blueprint-data = "..."` is allowed in every entity too. It holds what a blueprint says about the entity that the editor does not model, as the JSON text of an object laid out like the entity in the blueprint, in a string with the usual escapes; it is the last statement of the entity. The blueprint import writes it and the export reads it back; it is kept byte for byte and is not meant to be edited by hand. Text that is not the JSON of an object is an error. An entity that has none is written without the property.
+
+On a combinator, a lamp, a pole and a speaker it holds the `tags` of the entity, which a mod reads and the game does not, and the export writes these tags and nothing else of it:
+
+```
+small-lamp lamp1 at (180, 0) tile (2.5, 0.5) {
+    when virtual:signal-A > 0
+    blueprint-data = "{\"tags\":{\"ext_name\":\"compaktcircuit-lamp1\",\"ext_position\":{\"x\":0,\"y\":-0.1}}}"
+}
+```
+
+On every other entity it holds more (see "Every other entity"). Tags may be long: those of a processor of the mod "Compakt circuits" hold the whole circuit inside it as a blueprint string, on this one line. The language has no limit on the length of a string or a line.
+
+One tag is not written as it is kept. A connection point of a processor that stands inside another processor names its processor by the place the processor has in the list of entities of the blueprint (`proc_index`, counted from 1), and the export numbers the entities in the order of the source. So the processor keeps the place it was read at (`"entity_number"` at the start of its `blueprint-data`), the tag of the point stays as it was read, and the export writes into the tag the place of the entity that kept that number, wherever it stands by then; of two that kept the same number (a copy) it is the nearer one. A point whose processor is no longer in the circuit is exported with the single tag `__delete`, which is what the mod writes for such a point and removes it by when it builds, and the export says so in a warning (`docs/factorio-audit.md` 16.3).
+
 ### Constant combinator
 
 `constant-combinator`, and every prototype of that type a mod adds.
@@ -331,7 +346,7 @@ Two conditions have something in the game where the source has nothing (`docs/fa
 
 The entity has one connection point, written as the bare name (see Terminals above). In the game it reads and writes there. In the simulation it sends nothing: there are no stand-in signals for what a chest holds or a train stop counts. What it reads is shown, and each circuit condition is evaluated every tick, so that the editor can show whether the entity is enabled (`packages/simulation/CONFORMANCE.md`). A condition on the logistic network (`logistic when`) is kept and not evaluated.
 
-`blueprint-data = "..."` holds what a blueprint says about the entity that the editor does not model (its recipe, filters, requests, quality, a direction that is no quarter turn), as the JSON text of an object, in a string with the usual escapes. The blueprint import writes it and the export reads it back; it is kept byte for byte and is not meant to be edited by hand. Text that is not the JSON of an object is an error.
+`blueprint-data = "..."` (see "Common property") holds here everything a blueprint says about the entity that the editor does not model: its recipe, filters, requests, quality, tags, a direction that is no quarter turn. The export writes all of it back, with the settings above over it.
 
 Placement: the footprint rule of `tile` above with the size of the prototype. An entity the game builds in two directions only (the `storage-tank`) faces north or east: `facing south` is read as north and `facing west` as east. An entity the game does not put on the tile grid (the `land-mine`) may have any `tile` and never gets `tile-off-grid`; for `tile-overlap` it counts with the nearest tile. A rail signal has sixteen directions in the game and two turrets eight; the editor turns in quarter turns.
 

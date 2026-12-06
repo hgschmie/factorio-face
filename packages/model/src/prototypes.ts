@@ -5,11 +5,13 @@
 // Six prototype types of the game have a kind of their own (`KIND_OF_TYPE`: the combinators, the lamp, the electric pole), so every
 // prototype of such a type has it, a modded one like a standard one. The speaker has its kind by name: its instruments are data
 // of the one prototype. Every other prototype of the table is of the kind `entity` when its prototype type has a row of settings
-// (`ENTITY_SETTINGS`). No list of names decides what there is, so a table of another game brings its own.
+// (`ENTITY_SETTINGS`). No list of names decides what there is, so a table of another game brings its own; the one exception are
+// the few prototypes of a mod that no wire connects to and a blueprint still needs (`unwired.ts`), which are generic entities too.
 
 import { DEFAULT_ENTITY, type EntityConfig, type EntityKind, type EntitySettings } from "./circuit.ts";
 import { ENTITY_SETTINGS, normalizeSettings, type SettingSpec } from "./entitySettings.ts";
 import { hasOwnWireReach, STANDARD_ENTITY_TABLE, type BoxEdges, type EntityPrototype, type EntityTable } from "./entityTable.ts";
+import { isUnwiredPrototype, withUnwiredPrototypes } from "./unwired.ts";
 
 export interface PrototypeData {
   readonly kind: EntityKind;
@@ -62,11 +64,14 @@ const STANDARD_NAMES: readonly string[] = Object.keys(STANDARD_KIND);
 /** The game's name of a prototype. A string: which names there are is data of the entity table (`isPrototypeName`). */
 export type PrototypeName = string;
 
-/** The kind of a prototype of the table: the one of its type, or `entity` when its type has settings; undefined for one the editor has nothing for. */
+/**
+ * The kind of a prototype of the table: the one of its type, or `entity` when its type has settings or the editor keeps the
+ * prototype although no wire connects to it (`unwired.ts`); undefined for one the editor has nothing for.
+ */
 function kindOf(prototype: EntityPrototype): EntityKind | undefined {
   if (Object.hasOwn(KIND_OF_TYPE, prototype.type)) return KIND_OF_TYPE[prototype.type];
   if (prototype.type === SPEAKER.type) return prototype.name === SPEAKER.name ? "speaker" : undefined;
-  return Object.hasOwn(ENTITY_SETTINGS, prototype.type) ? "entity" : undefined;
+  return Object.hasOwn(ENTITY_SETTINGS, prototype.type) || isUnwiredPrototype(prototype.name) ? "entity" : undefined;
 }
 
 /**
@@ -105,7 +110,8 @@ export const PROTOTYPES: Readonly<Record<PrototypeName, PrototypeData>> = {};
 export const PROTOTYPE_NAMES: readonly PrototypeName[] = [];
 const BY_KIND = new Map<EntityKind, PrototypeName[]>();
 
-function install(next: EntityTable): void {
+function install(given: EntityTable): void {
+  const next = withUnwiredPrototypes(given);
   const rows = rowsOf(next);
   const store = PROTOTYPES as Record<string, PrototypeData>;
   for (const name of Object.keys(store)) delete store[name];
@@ -119,7 +125,7 @@ function install(next: EntityTable): void {
 }
 install(table);
 
-/** The game data the editor works with: every prototype a circuit wire connects to. */
+/** The game data the editor works with: every prototype a circuit wire connects to, and of a mod the table has those the editor keeps without a wire (`unwired.ts`). */
 export function entityTable(): EntityTable {
   return table;
 }
@@ -165,10 +171,10 @@ export function newEntity(prototype: PrototypeName): NewEntity {
   return { ...DEFAULT_ENTITY[PROTOTYPES[prototype]!.kind], prototype };
 }
 
-/** The circuit settings a prototype has, by its type (`ENTITY_SETTINGS`). None for a prototype with a kind of its own or one the editor does not have. */
+/** The circuit settings a prototype has, by its type (`ENTITY_SETTINGS`). None for a prototype with a kind of its own, one no wire connects to or one the editor does not have. */
 export function settingSpecsOf(prototype: PrototypeName): readonly SettingSpec[] {
   const game = isPrototypeName(prototype) && PROTOTYPES[prototype]!.kind === "entity" ? table.byName.get(prototype) : undefined;
-  return game ? ENTITY_SETTINGS[game.type]!.settings : [];
+  return game ? (ENTITY_SETTINGS[game.type]?.settings ?? []) : [];
 }
 
 /** `normalizeSettings` for a prototype by name: its settings without defaults, in the order of its specs. */

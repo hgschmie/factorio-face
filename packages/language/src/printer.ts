@@ -251,7 +251,6 @@ export function entityItems(entity: Entity, options: PrintOptions & { readonly s
       break;
     case "entity":
       items.push(...genericItems(entity));
-      if (entity.blueprintData !== undefined) items.push(property(BLUEPRINT_DATA_PROPERTY, encodeString(entity.blueprintData)));
       break;
     case "speaker": {
       const defaults = DEFAULT_ENTITY.speaker;
@@ -272,6 +271,8 @@ export function entityItems(entity: Entity, options: PrintOptions & { readonly s
       break;
     }
   }
+  // The last statement of every kind: it is the longest by far and nothing a reader edits.
+  if (entity.blueprintData !== undefined) items.push(property(BLUEPRINT_DATA_PROPERTY, encodeString(entity.blueprintData)));
   return items;
 }
 

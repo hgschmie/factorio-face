@@ -12,8 +12,10 @@ import { DIRECTION_NUMBERS, type BlueprintCondition, type BlueprintSignal } from
 
 type GenericSettings = Omit<EntityConfig<"entity">, "placement" | "description">;
 
+/** The key of the kept data for the place an entity had in the list of its blueprint (`readGeneric`). Never written: an export numbers anew. */
+export const LISTED = "entity_number";
 /** What every entity record has and the editor holds elsewhere. */
-const STRUCTURAL: ReadonlySet<string> = new Set(["entity_number", "name", "position"]);
+const STRUCTURAL: ReadonlySet<string> = new Set([LISTED, "name", "position"]);
 /** Wires as an entity record of an older format has them; the editor reads the wires of the blueprint. */
 const WIRING: ReadonlySet<string> = new Set(["wires", "connections", "neighbours"]);
 
@@ -103,9 +105,10 @@ function readConditions(specs: readonly ConditionSetting[], behavior: Fields | u
  * A generic entity from its blueprint record: the settings of its prototype type, the direction it faces in the editor (north
  * without one) and, as `blueprintData`, everything else the record says. A direction is read as the game builds it: none on a
  * prototype that does not turn, and of the sixteen the last one before it that the prototype is built in. Of a prototype of eight
- * or sixteen directions one that is no quarter turn is part of the kept data.
+ * or sixteen directions one that is no quarter turn is part of the kept data. `listed` is the place of the entity in the list of
+ * its blueprint, from 1, for an entity that others name by it: kept as `entity_number`, which the game counts the same way.
  */
-export function readGeneric(prototype: PrototypeName, record: Json, note: NoteSink): { settings: GenericSettings; direction: Direction } {
+export function readGeneric(prototype: PrototypeName, record: Json, note: NoteSink, listed?: number): { settings: GenericSettings; direction: Direction } {
   const shape = { prototype };
   const specs = settingSpecsOf(prototype);
 
@@ -156,7 +159,7 @@ export function readGeneric(prototype: PrototypeName, record: Json, note: NoteSi
 
   const modelled = new Set(specs.flatMap(settingFields));
   const present = (value: unknown): boolean => value !== undefined && value !== null;
-  const kept: [string, unknown][] = [];
+  const kept: [string, unknown][] = listed === undefined ? [] : [[LISTED, listed]];
   for (const [key, value] of Object.entries(record)) {
     if (!present(value) || STRUCTURAL.has(key) || (key === "quality" && value === NORMAL_QUALITY)) continue;
     if (WIRING.has(key)) note("ignored", key, "is something the editor does not have");
@@ -172,7 +175,7 @@ export function readGeneric(prototype: PrototypeName, record: Json, note: NoteSi
   return { settings: { kind: "entity", settings: normalizedSettings(prototype, values), ...(blueprintData !== undefined && { blueprintData }) }, direction };
 }
 
-/** The kept data of a generic entity as the object it is the text of; undefined when it is not the JSON of an object. */
+/** The kept data of an entity as the object it is the text of; undefined when it is not the JSON of an object. */
 export function parseBlueprintData(text: string | undefined): Json | undefined {
   if (text === undefined) return {};
   try {
@@ -251,7 +254,7 @@ export function writeGeneric(entity: EntityOfKind<"entity">, kept: Json, writers
   if (settings.length > 0) settings.push(...off);
   const control: [string, unknown][] = [
     ...(isObject(kept.control_behavior) ? Object.entries(kept.control_behavior).filter(([field]) => !modelled.has(field)) : []),
-    ...inGameOrder(ENTITY_SETTINGS[game.type]!.behavior, settings),
+    ...inGameOrder(ENTITY_SETTINGS[game.type]?.behavior ?? "", settings),
   ];
   const direction = genericDirection(entity, kept);
   const behavior = control.length ? Object.fromEntries(control) : undefined;

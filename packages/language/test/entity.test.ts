@@ -284,7 +284,9 @@ describe("diagnostics", () => {
     const message = "'blueprint-data' is the JSON text of an object, as a blueprint has it for the entity";
     for (const text of ['""', '"[]"', '"5"', '"null"', '"{"', '"{\\"a\\":1} trailing"']) expect(diagnostics(circuit(`steel-chest e { blueprint-data = ${text} }`)), text).toEqual([["invalid-value", message]]);
     expect(codes(circuit("steel-chest e { blueprint-data = 5 }"))).toEqual(["invalid-value"]);
-    expect(diagnostics(circuit('small-lamp l { blueprint-data = "{}" }'))[0]![0]).toBe("unknown-property");
+    // Every kind of entity takes it, and wants the same of it.
+    expect(diagnostics(circuit('small-lamp l { blueprint-data = "{}" }'))).toEqual([]);
+    for (const head of ["small-lamp l", "small-electric-pole p", "constant-combinator c", "programmable-speaker s"]) expect(diagnostics(circuit(`${head} { blueprint-data = "[]" }`)).filter(([code]) => code !== "unconfigured"), head).toEqual([["invalid-value", message]]);
   });
 });
 

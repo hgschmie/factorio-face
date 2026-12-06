@@ -1,9 +1,10 @@
 // From a blueprint of the game to a circuit of the editor. Entities the editor does not know are dropped with their wires, and so
 // is everything that is not a circuit; the report says what went and which settings of the known entities were not understood.
+// The tags of an entity are kept with it, whatever its kind.
 
 import { analyze, checkEntity, printCircuit } from "@face/language";
 import {
-  ARITHMETIC_OPERATIONS, BOTH_NETWORKS, canRotate, DEFAULT_ENTITY, DIRECTIONS, entityNameBase, facingOf, isPrototypeName, LAMP_COLOR_MODES, newEntity, NORMAL_QUALITY, normalizeWire, PROTOTYPES, SELECTOR_OPERATIONS, signal, signalKey,
+  ARITHMETIC_OPERATIONS, BOTH_NETWORKS, canRotate, DEFAULT_ENTITY, DIRECTIONS, entityNameBase, facingOf, isPrototypeName, isUnwiredPrototype, LAMP_COLOR_MODES, newEntity, NORMAL_QUALITY, normalizeWire, PROTOTYPES, SELECTOR_OPERATIONS, signal, signalKey,
   SPEAKER_PLAYBACK_MODES, SPEAKER_VOLUME_RANGE, TERMINALS, tileOrigin, UNSET_CONDITION, wildcardOf, wireKey,
   type Circuit, type ConstantFilter, type ConstantSection, type DeciderCondition, type DeciderOutput, type Direction, type Entity, type EntityConfig, type EntityKind, type Operand, type Point,
   type PrototypeName, type RgbColor, type SelectorMode, type SpeakerInstrument, type TerminalSide, type Wire, type WireColor,
@@ -512,8 +513,8 @@ function expressible(entity: Entity, note: NoteSink): Entity {
   if (check.ok) return entity;
   note("reset", "control_behavior", `cannot be kept by the editor (${check.message}); the entity has the settings of a new one`);
   const { id, name, position, placement } = entity;
-  // A generic entity keeps what the blueprint said beyond its settings; that is data, not something the language has to express.
-  const kept = entity.kind === "entity" && entity.blueprintData !== undefined ? { blueprintData: entity.blueprintData } : {};
+  // An entity keeps what the blueprint said beyond its settings; that is data, not something the language has to express.
+  const kept = entity.blueprintData !== undefined ? { blueprintData: entity.blueprintData } : {};
   return { ...newEntity(entity.prototype), ...kept, id, name, position, ...(placement && { placement }) } as Entity;
 }
 
@@ -609,7 +610,7 @@ export function importBlueprint(data: unknown, options: ImportOptions = {}): Imp
   const byNumber = new Map<number, Entity>();
   const counters = new Map<string, number>();
 
-  for (const raw of listOf(blueprint.entities)) {
+  for (const [listed, raw] of listOf(blueprint.entities).entries()) {
     const record = isObject(raw) ? raw : {};
     const number = record.entity_number;
     const prototype = typeof record.name === "string" ? record.name : "";
@@ -636,8 +637,10 @@ export function importBlueprint(data: unknown, options: ImportOptions = {}): Imp
     let settings: Settings<EntityKind>;
     let direction: Direction;
     let description: string | undefined;
+    let blueprintData: string | undefined;
     if (kind === "entity") {
-      ({ settings, direction } = readGeneric(prototype, record, note));
+      // An entity no wire connects to is in the editor for what others say about it: they name it by its place in the list (`entityLinks.ts`).
+      ({ settings, direction } = readGeneric(prototype, record, note, isUnwiredPrototype(prototype) ? listed + 1 : undefined));
     } else {
       const fields = new Fields(record, "", note);
       fields.skip("entity_number", "name", "position");
@@ -647,12 +650,16 @@ export function importBlueprint(data: unknown, options: ImportOptions = {}): Imp
       settings = readSettings(kind, fields, options.instruments);
       // The game has the description on the four combinators; anywhere else the field is not one of the entity.
       description = kind === "lamp" || kind === "pole" || kind === "speaker" ? undefined : fields.string("player_description");
+      // Tags mean nothing to the game and everything to the mod that wrote them: kept as they are, like the kept data of a generic entity.
+      const tags = fields.raw("tags");
+      if (isObject(tags)) blueprintData = JSON.stringify({ tags });
+      else if (tags !== undefined) note("ignored", "tags", "is not an object");
       fields.done();
     }
     // East is what an entity faces without saying so; an entity of two directions faces north or east (`facingOf`).
     const facing = facingOf({ ...shape, placement: { direction } });
     const placement = { tile, ...(canRotate(shape) && facing !== "east" && { direction: facing }) };
-    const entity = { ...settings, prototype, id: `e${imported.length + 1}`, name, position: { x: 0, y: 0 }, placement, ...(description && { description }) } as Entity;
+    const entity = { ...settings, prototype, id: `e${imported.length + 1}`, name, position: { x: 0, y: 0 }, placement, ...(description && { description }), ...(blueprintData !== undefined && { blueprintData }) } as Entity;
     imported.push({ number, entity });
     byNumber.set(number, entity);
   }
